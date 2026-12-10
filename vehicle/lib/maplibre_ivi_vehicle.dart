@@ -1,0 +1,8 @@
+// Vehicle signals for the maplibre_ivi demos.
+//
+// Copyright (c) 2026, the maplibre-ivi contributors. BSD-2-Clause.
+
+export 'src/kuksa.dart'
+    show KuksaPublisher, KuksaVehicleSignals, parseKuksaAddress;
+export 'src/route_drive.dart' show DriveRoute, RouteDrive;
+export 'src/state.dart' show VehicleSignals, VehicleState, VssPath;

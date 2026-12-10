@@ -88,8 +88,30 @@ class Bindings {
             Void Function(Pointer<MlIviMap>, Double),
             void Function(Pointer<MlIviMap>, double)
           >('mlivi_map_pitch_by'),
-      // Newer than the rest: a library built before it still loads, and
-      // rotation does nothing.
+      // Newer than the first version: a library built before them still
+      // loads; easeTo then jumps, bearingBy does nothing.
+      easeTo = lib.providesSymbol('mlivi_map_ease_to')
+          ? lib.lookupFunction<
+              Void Function(
+                Pointer<MlIviMap>,
+                Double,
+                Double,
+                Double,
+                Double,
+                Double,
+                Uint32,
+              ),
+              void Function(
+                Pointer<MlIviMap>,
+                double,
+                double,
+                double,
+                double,
+                double,
+                int,
+              )
+            >('mlivi_map_ease_to')
+          : null,
       bearingBy = lib.providesSymbol('mlivi_map_bearing_by')
           ? lib.lookupFunction<
               Void Function(Pointer<MlIviMap>, Double),
@@ -120,6 +142,16 @@ class Bindings {
   rotateBy;
   final void Function(Pointer<MlIviMap>, double) pitchBy;
   final void Function(Pointer<MlIviMap>, double) bearingBy;
+  final void Function(
+    Pointer<MlIviMap>,
+    double,
+    double,
+    double,
+    double,
+    double,
+    int,
+  )?
+  easeTo;
   final void Function(Pointer<MlIviMap>) destroy;
   final Pointer<Utf8> Function() lastError;
 }

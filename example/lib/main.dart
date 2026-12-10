@@ -11,7 +11,10 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:maplibre_ivi/maplibre_ivi.dart';
 
+import 'package:maplibre_ivi_vehicle/maplibre_ivi_vehicle.dart';
+
 import 'cluster.dart';
+import 'drive.dart';
 
 const String _style = String.fromEnvironment(
   'STYLE_URL',
@@ -69,9 +72,68 @@ class _MapPageState extends State<MapPage> {
 
   final List<Timer> _selfTest = <Timer>[];
 
+  /// Following the vehicle (simulated drive or KUKSA signals).
+  VehicleSignals? _signals;
+  StreamSubscription<VehicleState>? _drive;
+  late CameraFollower _camera = CameraFollower(_controller);
+
+  /// The map style; a calmer driving version while driving.
+  String _mapStyle = _style;
+
+  bool get _driving => _drive != null;
+  bool _opening = false;
+
+  Future<void> _toggleDrive() async {
+    if (_opening) return; // a press while the source is still opening
+    if (_driving) {
+      _stopDrive();
+      return;
+    }
+    _opening = true;
+    final VehicleSignals signals;
+    try {
+      signals = await openVehicleSignals();
+    } catch (e) {
+      debugPrint('cannot start the drive: $e');
+      return;
+    } finally {
+      _opening = false;
+    }
+    if (!mounted || _driving) {
+      await signals.close();
+      return;
+    }
+    setState(() {
+      _signals = signals;
+      _camera = CameraFollower(_controller);
+      _drive = signals.states.listen(_camera.update);
+    });
+    final String style = await drivingStyle(_style);
+    if (mounted && _driving) setState(() => _mapStyle = style);
+  }
+
+  void _stopDrive() {
+    _drive?.cancel();
+    _signals?.close();
+    if (mounted) {
+      setState(() {
+        _drive = null;
+        _signals = null;
+        _mapStyle = _style;
+      });
+    }
+  }
+
+  void _jumpTo(MapCamera camera) {
+    _stopDrive();
+    _controller.jumpTo(camera);
+  }
+
   @override
   void initState() {
     super.initState();
+    // MAPLIBRE_IVI_DRIVE=1 starts driving at once (headless checks).
+    if (Platform.environment['MAPLIBRE_IVI_DRIVE'] == '1') _toggleDrive();
     // MAPLIBRE_IVI_SELFTEST=1 runs split, unsplit, remove and add again on a
     // timer, for headless checks with screenshots.
     if (Platform.environment['MAPLIBRE_IVI_SELFTEST'] == '1') {
@@ -90,6 +152,8 @@ class _MapPageState extends State<MapPage> {
     for (final Timer t in _selfTest) {
       t.cancel();
     }
+    _drive?.cancel();
+    _signals?.close();
     super.dispose();
   }
 
@@ -105,12 +169,14 @@ class _MapPageState extends State<MapPage> {
                 Positioned.fill(
                   child: _showMap
                       ? MapLibreMap(
-                          styleUrl: _style,
+                          styleUrl: _mapStyle,
                           initialCamera: _places.first.$2,
                           controller: _controller,
                         )
                       : const Center(child: Text('Map removed')),
                 ),
+                if (_driving && _showMap)
+                  const IgnorePointer(child: Center(child: VehicleMarker())),
                 Positioned(
                   left: 12,
                   top: 12,
@@ -127,9 +193,15 @@ class _MapPageState extends State<MapPage> {
                             for (final (String name, MapCamera camera)
                                 in _places)
                               FilledButton.tonal(
-                                onPressed: () => _controller.jumpTo(camera),
+                                onPressed: () => _jumpTo(camera),
                                 child: Text(name),
                               ),
+                            IconButton(
+                              tooltip: _driving ? 'Stop driving' : 'Drive',
+                              isSelected: _driving,
+                              onPressed: _toggleDrive,
+                              icon: const Icon(Icons.directions_car),
+                            ),
                             IconButton(
                               tooltip: 'Turn left',
                               onPressed: () => _controller.bearingBy(-15),
