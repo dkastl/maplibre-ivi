@@ -17,11 +17,19 @@ SHOTS="${SHOTS:-20 50}"
 # wayvnc has no password: VNC_ADDR is 0.0.0.0 so the container's published
 # port works; publish it on the host's loopback only (-p 127.0.0.1:5901:5900).
 VNC_PORT="${VNC_PORT:-}"
+# Window size; the cluster demo (MAPLIBRE_IVI_DEMO=cluster) wants 1920x720.
+WIDTH="${WIDTH:-1280}"
+HEIGHT="${HEIGHT:-720}"
+[[ $WIDTH =~ ^[0-9]+$ && $HEIGHT =~ ^[0-9]+$ ]] || { echo "WIDTH and HEIGHT must be numbers"; exit 1; }
 VNC_ADDR="${VNC_ADDR:-0.0.0.0}"
 : "${XDG_RUNTIME_DIR:=/run/user/$(id -u)}"
 export XDG_RUNTIME_DIR
 
 mkdir -p "$OUT_DIR" "$XDG_RUNTIME_DIR"
+if pgrep -x homescreen >/dev/null; then
+  echo "homescreen already runs; stop it first (pkill -x homescreen; pkill -x sway)"
+  exit 1
+fi
 # Sockets left by a container or machine restart: sway would not reuse them,
 # and the new one could not be told apart.
 if ! pgrep -x sway >/dev/null; then
@@ -40,7 +48,7 @@ trap cleanup EXIT INT TERM
 # shellcheck disable=SC2012
 ls "$XDG_RUNTIME_DIR"/wayland-* 2>/dev/null | sort > "$OUT_DIR/sockets.before" || true
 unset WAYLAND_DISPLAY || true
-printf 'default_border none\noutput HEADLESS-1 resolution 1280x720\n' > "$OUT_DIR/sway.conf"
+printf 'default_border none\noutput HEADLESS-1 resolution %sx%s\n' "$WIDTH" "$HEIGHT" > "$OUT_DIR/sway.conf"
 WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=1 WLR_LIBINPUT_NO_DEVICES=1 \
   WLR_RENDERER=pixman \
   sway -c "$OUT_DIR/sway.conf" > "$OUT_DIR/sway.log" 2>&1 &
@@ -70,7 +78,7 @@ if [ "$SECONDS_RUN" = 0 ]; then TIMEOUT=(); SHOTS=""; fi
 WAYLAND_DISPLAY="$DISPLAY_NAME" MESA_LOADER_DRIVER_OVERRIDE=llvmpipe \
   MAPLIBRE_IVI_LIBRARY="$LIBRARY" \
   ${TIMEOUT[@]+"${TIMEOUT[@]}"} "$HOMESCREEN" -b "$BUNDLE" \
-    --backend=wayland-egl -w 1280 --height 720 \
+    --backend=wayland-egl -w "$WIDTH" --height "$HEIGHT" \
     > "$OUT_DIR/homescreen.log" 2>&1 &
 SHELL_PID=$!
 

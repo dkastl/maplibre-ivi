@@ -60,6 +60,10 @@ MLIVI_EXPORT void mlivi_map_rotate_by(MlIviMap* map, double x0, double y0,
                                       double x1, double y1);
 MLIVI_EXPORT void mlivi_map_pitch_by(MlIviMap* map, double degrees);
 
+// Turns the view by degrees: positive turns it to the right (a higher
+// compass heading at the top of the screen).
+MLIVI_EXPORT void mlivi_map_bearing_by(MlIviMap* map, double degrees);
+
 /* Unregisters the texture, stops the map thread and frees everything. */
 MLIVI_EXPORT void mlivi_map_destroy(MlIviMap* map);
 

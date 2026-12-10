@@ -57,12 +57,19 @@ class MapLibreMapController {
   void pitchBy(double degrees) {
     if (isReady) Bindings.instance.pitchBy(_map, degrees);
   }
+
+  /// Turns the view by [degrees] (positive turns it to the right, like a
+  /// higher compass heading).
+  void bearingBy(double degrees) {
+    if (isReady) Bindings.instance.bearingBy(_map, degrees);
+  }
 }
 
 /// A MapLibre map, rendered by MapLibre Native into a Flutter texture.
 ///
 /// Pan with one finger, zoom and rotate with two, tilt with two fingers
-/// moving up or down together.
+/// moving up or down together. With a mouse: drag to pan, wheel to zoom,
+/// right-drag to rotate (left/right) and tilt (up/down).
 class MapLibreMap extends StatefulWidget {
   const MapLibreMap({
     super.key,
@@ -215,22 +222,21 @@ class _MapLibreMapState extends State<MapLibreMap> {
       }
       final double rotation = d.rotation - _lastRotation;
       if (rotation.abs() > 1e-4) {
-        // MapLibre rotates by the angle between two points around the centre.
-        // Its rotateBy moves the pivot for points within 200 px of the centre,
-        // so stay well outside that.
-        final Offset c = _size.center(Offset.zero);
-        const double r = 300;
-        b.rotateBy(
-          _map,
-          c.dx + r,
-          c.dy,
-          c.dx + r * math.cos(rotation),
-          c.dy + r * math.sin(rotation),
-        );
+        // Fingers turning clockwise turn the map clockwise: bearing goes down.
+        b.bearingBy(_map, -rotation * 180 / math.pi);
       }
     }
     _lastScale = d.scale;
     _lastRotation = d.rotation;
+  }
+
+  /// Right mouse button drag: left/right rotates, up/down tilts. Dragging
+  /// right raises the bearing, as MapLibre GL JS does below the centre.
+  void _onPointerMove(PointerMoveEvent e) {
+    if (_map == nullptr || (e.buttons & kSecondaryMouseButton) == 0) return;
+    final Bindings b = Bindings.instance;
+    if (e.delta.dx != 0) b.bearingBy(_map, e.delta.dx * 0.4);
+    if (e.delta.dy != 0) b.pitchBy(_map, -e.delta.dy * 0.3);
   }
 
   void _onPointerSignal(PointerSignalEvent e) {
@@ -262,6 +268,7 @@ class _MapLibreMapState extends State<MapLibreMap> {
         if (_textureId == null) return const SizedBox.expand();
         return Listener(
           onPointerSignal: _onPointerSignal,
+          onPointerMove: _onPointerMove,
           child: GestureDetector(
             onScaleStart: _onScaleStart,
             onScaleUpdate: _onScaleUpdate,
