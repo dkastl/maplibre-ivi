@@ -11,7 +11,7 @@ import 'state.dart';
 
 /// A route as a line of (latitude, longitude) points.
 class DriveRoute {
-  DriveRoute(List<(double, double)> points) : _points = points {
+  DriveRoute(List<(double, double)> points) : _points = _closeLoop(points) {
     if (points.length < 2) {
       throw ArgumentError('a route needs at least two points');
     }
@@ -52,6 +52,13 @@ class DriveRoute {
   }
 
   final List<(double, double)> _points;
+
+  /// Ends the line exactly at its start, so the car doesn't jump the gap.
+  static List<(double, double)> _closeLoop(List<(double, double)> p) {
+    if (p.length < 2 || p.first == p.last) return p;
+    return <(double, double)>[...p, p.first];
+  }
+
   List<(double, double)> get points => _points;
 }
 
@@ -196,7 +203,9 @@ class RouteDrive implements VehicleSignals {
     double? first, last;
     bool side = false;
     void finish() {
-      if (first != null) turns.add((first! - 40, last! + 10, side));
+      // Detection sees a corner about 20 m early (its window reaches 20 m
+      // ahead) and about 20 m late: on 40 m before it, off 10 m after it.
+      if (first != null) turns.add((first! - 20, last! - 10, side));
       first = null;
     }
 
@@ -277,13 +286,13 @@ class RouteDrive implements VehicleSignals {
         : 5;
     const List<double> rpmPerKmh = <double>[0, 110, 62, 44, 34, 28];
     final double rpm = gear == 0 ? 750 : 900 + kmh * rpmPerKmh[gear];
-    // Blink from shortly before a turn until it is done, but not while
-    // standing at the end of the lap.
+    // Blink from shortly before a turn until it is done. A turn right after
+    // the lap start is signalled once the car pulls away, not while it rolls
+    // to the stop at the end of the lap, as a driver would.
     bool left = false, right = false;
     if (v > 0) {
       for (final (double from, double to, bool isRight) in _turns) {
-        if ((s >= from && s <= to) ||
-            (s + _length >= from && s + _length <= to)) {
+        if (s >= from && s <= to) {
           if (isRight) {
             right = true;
           } else {
