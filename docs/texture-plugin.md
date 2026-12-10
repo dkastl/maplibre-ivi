@@ -44,7 +44,8 @@ OpenGL's framebuffer starts at the bottom row; Flutter's texture contract wants 
 - A Vulkan backend (the shell's Vulkan backends refuse GL textures; it would need MapLibre's Vulkan renderer and `VkImage` textures).
 - Events from the map to Dart (style loaded, camera changed): a Dart native port later.
 - Frame pacing against the display; for now at most 60 frames per second.
-- Packaging: for now the library is built with CMake and copied into the bundle. A build hook that compiles it as part of `flutter build` comes later.
+- Packaging: for now the library is built by hand with CMake and found through `MAPLIBRE_IVI_LIBRARY`. A build hook that builds it as part of `flutter build` is issue #15.
+- A view from the driver's seat (free camera) and moving along roads: issue #10. The plugin already allows up to 85° of tilt.
 
 ## Layout
 
@@ -53,3 +54,35 @@ OpenGL's framebuffer starts at the bottom row; Flutter's texture contract wants 
 | `plugin/native/` | The C++ library `libmaplibre_ivi.so` and its C header. |
 | `plugin/lib/` | The Dart package: FFI bindings and the `MapLibreMap` widget. |
 | `example/` | A demo app. |
+
+## Build and run
+
+The library needs a MapLibre Native checkout and an ivi-homescreen build with `libihs_shared` (ABI 1.27 or newer) and its pkg-config file.
+
+```bash
+cmake -S plugin/native -B plugin-build -G Ninja \
+  -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+  -DMLN_SOURCE_DIR=/path/to/maplibre-native \
+  -DIHS_SOURCE_DIR=/path/to/ivi-homescreen
+ninja -C plugin-build maplibre_ivi
+```
+
+Bundle the example with `emb bundle --app-path example -m debug --build` and start the shell with the library's path:
+
+```bash
+MAPLIBRE_IVI_LIBRARY=$PWD/plugin-build/libmaplibre_ivi.so \
+  homescreen -b <bundle> --backend=wayland-egl
+```
+
+`tools/run-example.sh` does this inside the development container (see `spike/wl-server/`): headless sway, screenshots, or a live view with `VNC_PORT=5900 SECONDS_RUN=0`.
+
+Switches for testing:
+
+| Variable | Effect |
+| --- | --- |
+| `MAPLIBRE_IVI_DEBUG=1` | Logs texture hand-off and map events to stderr (first 200 lines). |
+| `MAPLIBRE_IVI_STYLE=<url>` | Uses another style. |
+| `MAPLIBRE_IVI_TILE_BORDERS=1` | Draws tile borders. |
+| `MAPLIBRE_IVI_SELFTEST=1` | The example opens and closes the side panel, then removes and adds the map, on a timer. |
+
+![The example on ivi-homescreen, rendered on the CPU](images/texture-plugin-tokyo.png)

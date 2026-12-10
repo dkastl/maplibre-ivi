@@ -16,6 +16,7 @@
 #include <mln/gfx/context.hpp>
 #include <mln/gl/renderable_resource.hpp>
 #include <mln/gl/renderer_backend.hpp>
+#include <mln/map/bound_options.hpp>
 #include <mln/map/camera.hpp>
 #include <mln/map/map.hpp>
 #include <mln/map/map_observer.hpp>
@@ -29,8 +30,6 @@
 #include <mln/util/timer.hpp>
 
 #include <array>
-#include <set>
-#include <vector>
 #include <cstdio>
 #include <cstdlib>
 #include <atomic>
@@ -279,27 +278,6 @@ void Backend::Swap() {
   // Everything must be finished before the engine samples it (contract of
   // kFlutterDesktopGpuSurfaceTypeGlTexture2DPerFrame).
   glFinish();
-  if (DebugEnabled() && g_debug_budget.load() > 0) {
-    // Distinct colours along the middle row: 1 means only the background.
-    const mln::Size size = getSize();
-    std::vector<uint8_t> row(size.width * 4);
-    glReadPixels(0, size.height / 2, size.width, 1, GL_RGBA, GL_UNSIGNED_BYTE,
-                 row.data());
-    std::set<uint32_t> colours;
-    for (uint32_t x = 0; x < size.width; ++x) {
-      colours.insert(row[x * 4] << 16 | row[x * 4 + 1] << 8 | row[x * 4 + 2]);
-    }
-    GLint bound = 0, viewport[4] = {0, 0, 0, 0}, program = 0;
-    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &bound);
-    glGetIntegerv(GL_VIEWPORT, viewport);
-    glGetIntegerv(GL_CURRENT_PROGRAM, &program);
-    MLIVI_DEBUG("buffer %d middle row: %zu colours, fb ours=%u bound=%d "
-                "viewport=%d,%d,%d,%d program=%d glError=0x%x",
-                back_, colours.size(), frames_.buffers[back_].framebuffer, bound,
-                viewport[0], viewport[1], viewport[2], viewport[3], program,
-                glGetError());
-    getContext().setDirtyState();
-  }
   {
     std::lock_guard<std::mutex> lock(frames_.mutex);
     frames_.front = back_;
@@ -528,6 +506,9 @@ void MapThread(MlIviMap* m, MlIviMapOptions options, std::string style_url,
       *m->frontend, m->observer,
       mln::MapOptions().withSize(logical).withPixelRatio(ratio),
       resource_options);
+  // Up to 85 degrees of tilt (MapLibre's default stops at 60), for a view
+  // from the driver's seat.
+  m->map->setBounds(mln::BoundOptions().withMaxPitch(85));
   m->map->jumpTo(mln::CameraOptions()
                      .withCenter(mln::LatLng{options.latitude, options.longitude})
                      .withZoom(options.zoom)

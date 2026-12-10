@@ -3,6 +3,9 @@
 //
 // Copyright (c) 2026, the maplibre-ivi contributors. BSD-2-Clause.
 
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:maplibre_ivi/maplibre_ivi.dart';
 
@@ -50,55 +53,125 @@ class MapPage extends StatefulWidget {
 class _MapPageState extends State<MapPage> {
   final MapLibreMapController _controller = MapLibreMapController();
 
+  /// A side panel next to the map: shows that the map follows size changes.
+  bool _split = false;
+
+  /// Removes the map widget and adds it again: tests teardown and creation.
+  bool _showMap = true;
+
+  final List<Timer> _selfTest = <Timer>[];
+
+  @override
+  void initState() {
+    super.initState();
+    // MAPLIBRE_IVI_SELFTEST=1 runs split, unsplit, remove and add again on a
+    // timer, for headless checks with screenshots.
+    if (Platform.environment['MAPLIBRE_IVI_SELFTEST'] == '1') {
+      void at(int seconds, VoidCallback step) => _selfTest.add(
+        Timer(Duration(seconds: seconds), () => setState(step)),
+      );
+      at(15, () => _split = true);
+      at(25, () => _split = false);
+      at(30, () => _showMap = false);
+      at(33, () => _showMap = true);
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final Timer t in _selfTest) {
+      t.cancel();
+    }
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: Stack(
+      body: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          Positioned.fill(
-            child: MapLibreMap(
-              styleUrl: _style,
-              initialCamera: _places.first.$2,
-              controller: _controller,
+          Expanded(
+            child: Stack(
+              children: <Widget>[
+                Positioned.fill(
+                  child: _showMap
+                      ? MapLibreMap(
+                          styleUrl: _style,
+                          initialCamera: _places.first.$2,
+                          controller: _controller,
+                        )
+                      : const Center(child: Text('Map removed')),
+                ),
+                Positioned(
+                  left: 12,
+                  top: 12,
+                  right: 12,
+                  child: Align(
+                    alignment: Alignment.topLeft,
+                    child: Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(8),
+                        child: Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          children: <Widget>[
+                            for (final (String name, MapCamera camera)
+                                in _places)
+                              FilledButton.tonal(
+                                onPressed: () => _controller.jumpTo(camera),
+                                child: Text(name),
+                              ),
+                            IconButton(
+                              tooltip: 'Less tilt',
+                              onPressed: () => _controller.pitchBy(-10),
+                              icon: const Icon(Icons.arrow_upward),
+                            ),
+                            IconButton(
+                              tooltip: 'More tilt',
+                              onPressed: () => _controller.pitchBy(10),
+                              icon: const Icon(Icons.arrow_downward),
+                            ),
+                            IconButton(
+                              tooltip: _split ? 'Close panel' : 'Open panel',
+                              onPressed: () => setState(() => _split = !_split),
+                              icon: Icon(
+                                _split ? Icons.close_fullscreen : Icons.vertical_split,
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: _showMap ? 'Remove map' : 'Add map',
+                              onPressed: () =>
+                                  setState(() => _showMap = !_showMap),
+                              icon: Icon(
+                                _showMap ? Icons.layers_clear : Icons.layers,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const Positioned(
+                  right: 8,
+                  bottom: 4,
+                  child: Text(
+                    '© OpenFreeMap © OpenStreetMap contributors',
+                    style: TextStyle(fontSize: 11, color: Colors.black54),
+                  ),
+                ),
+              ],
             ),
           ),
-          Positioned(
-            left: 12,
-            top: 12,
-            child: Card(
-              child: Padding(
-                padding: const EdgeInsets.all(8),
-                child: Wrap(
-                  spacing: 8,
-                  children: <Widget>[
-                    for (final (String name, MapCamera camera) in _places)
-                      FilledButton.tonal(
-                        onPressed: () => _controller.jumpTo(camera),
-                        child: Text(name),
-                      ),
-                    IconButton(
-                      tooltip: 'Less tilt',
-                      onPressed: () => _controller.pitchBy(-10),
-                      icon: const Icon(Icons.arrow_upward),
-                    ),
-                    IconButton(
-                      tooltip: 'More tilt',
-                      onPressed: () => _controller.pitchBy(10),
-                      icon: const Icon(Icons.arrow_downward),
-                    ),
-                  ],
-                ),
+          if (_split)
+            const SizedBox(
+              width: 360,
+              child: ColoredBox(
+                color: Color(0xFFEFF3F8),
+                child: Center(child: Text('Side panel')),
               ),
             ),
-          ),
-          const Positioned(
-            right: 8,
-            bottom: 4,
-            child: Text(
-              '© OpenFreeMap © OpenStreetMap contributors',
-              style: TextStyle(fontSize: 11, color: Colors.black54),
-            ),
-          ),
         ],
       ),
     );
