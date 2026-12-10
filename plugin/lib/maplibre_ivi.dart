@@ -1,0 +1,247 @@
+// MapLibre Native maps for Flutter apps on ivi-homescreen.
+//
+// Copyright (c) 2026, the maplibre-ivi contributors. BSD-2-Clause.
+
+import 'dart:ffi' hide Size;
+import 'dart:math' as math;
+
+import 'package:ffi/ffi.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/widgets.dart';
+
+import 'src/bindings.dart';
+
+/// Where the map starts.
+class MapCamera {
+  const MapCamera({
+    required this.latitude,
+    required this.longitude,
+    this.zoom = 14,
+    this.bearing = 0,
+    this.pitch = 0,
+  });
+
+  final double latitude;
+  final double longitude;
+  final double zoom;
+  final double bearing;
+  final double pitch;
+}
+
+/// Gives access to a [MapLibreMap] once it has been created.
+class MapLibreMapController {
+  Pointer<MlIviMap> _map = nullptr;
+
+  bool get isReady => _map != nullptr;
+
+  void jumpTo(MapCamera camera) {
+    if (!isReady) return;
+    Bindings.instance.jumpTo(
+      _map,
+      camera.latitude,
+      camera.longitude,
+      camera.zoom,
+      camera.bearing,
+      camera.pitch,
+    );
+  }
+
+  void setStyleUrl(String url) {
+    if (!isReady) return;
+    final Pointer<Utf8> u = url.toNativeUtf8();
+    Bindings.instance.setStyleUrl(_map, u);
+    malloc.free(u);
+  }
+
+  /// Tilts the map by [degrees] (positive tilts towards the horizon).
+  void pitchBy(double degrees) {
+    if (isReady) Bindings.instance.pitchBy(_map, degrees);
+  }
+}
+
+/// A MapLibre map, rendered by MapLibre Native into a Flutter texture.
+///
+/// Pan with one finger, zoom and rotate with two, tilt with two fingers
+/// moving up or down together.
+class MapLibreMap extends StatefulWidget {
+  const MapLibreMap({
+    super.key,
+    required this.styleUrl,
+    required this.initialCamera,
+    this.cachePath,
+    this.controller,
+  });
+
+  final String styleUrl;
+  final MapCamera initialCamera;
+
+  /// A file for MapLibre's tile cache; none when null.
+  final String? cachePath;
+  final MapLibreMapController? controller;
+
+  @override
+  State<MapLibreMap> createState() => _MapLibreMapState();
+}
+
+class _MapLibreMapState extends State<MapLibreMap> {
+  Pointer<MlIviMap> _map = nullptr;
+  int? _textureId;
+  String? _error;
+  Size _size = Size.zero;
+  double _ratio = 1;
+
+  // Gesture state.
+  double _lastScale = 1;
+  double _lastRotation = 0;
+  Offset _lastFocal = Offset.zero;
+  int _pointers = 0;
+
+  void _create(Size size, double ratio) {
+    final Bindings b = Bindings.instance;
+    final Pointer<MlIviMapOptions> o = calloc<MlIviMapOptions>();
+    final Pointer<Utf8> style = widget.styleUrl.toNativeUtf8();
+    final Pointer<Utf8> cache = widget.cachePath?.toNativeUtf8() ?? nullptr;
+    try {
+      o.ref
+        ..structSize = sizeOf<MlIviMapOptions>()
+        ..width = size.width.round()
+        ..height = size.height.round()
+        ..pixelRatio = ratio
+        ..styleUrl = style
+        ..cachePath = cache
+        ..latitude = widget.initialCamera.latitude
+        ..longitude = widget.initialCamera.longitude
+        ..zoom = widget.initialCamera.zoom
+        ..bearing = widget.initialCamera.bearing
+        ..pitch = widget.initialCamera.pitch;
+      _map = b.create(o);
+      if (_map == nullptr) {
+        _error = b.lastError().toDartString();
+        return;
+      }
+      _textureId = b.textureId(_map);
+      widget.controller?._map = _map;
+      _size = size;
+      _ratio = ratio;
+    } finally {
+      malloc.free(style);
+      if (cache != nullptr) malloc.free(cache);
+      calloc.free(o);
+    }
+  }
+
+  void _resize(Size size, double ratio) {
+    if (_map == nullptr || (size == _size && ratio == _ratio)) return;
+    if (size.width < 1 || size.height < 1) return;
+    _size = size;
+    _ratio = ratio;
+    Bindings.instance.setSize(
+      _map,
+      size.width.round(),
+      size.height.round(),
+      ratio,
+    );
+  }
+
+  @override
+  void dispose() {
+    if (_map != nullptr) {
+      widget.controller?._map = nullptr;
+      Bindings.instance.destroy(_map);
+      _map = nullptr;
+    }
+    super.dispose();
+  }
+
+  void _onScaleStart(ScaleStartDetails d) {
+    _lastScale = 1;
+    _lastRotation = 0;
+    _lastFocal = d.localFocalPoint;
+    _pointers = d.pointerCount;
+  }
+
+  void _onScaleUpdate(ScaleUpdateDetails d) {
+    if (_map == nullptr) return;
+    final Bindings b = Bindings.instance;
+    final Offset delta = d.localFocalPoint - _lastFocal;
+    _lastFocal = d.localFocalPoint;
+    if (d.pointerCount != _pointers) {
+      // A finger was added or lifted: start over without a jump.
+      _pointers = d.pointerCount;
+      _lastScale = d.scale;
+      _lastRotation = d.rotation;
+      return;
+    }
+    if (d.pointerCount >= 2 && (d.scale - 1).abs() < 0.05 &&
+        delta.dy.abs() > 2 * delta.dx.abs()) {
+      // Two fingers moving up or down together: tilt.
+      b.pitchBy(_map, -delta.dy * 0.5);
+    } else if (delta != Offset.zero) {
+      b.moveBy(_map, delta.dx, delta.dy);
+    }
+    if (d.pointerCount >= 2) {
+      final double scale = d.scale / _lastScale;
+      if ((scale - 1).abs() > 1e-4) {
+        b.scaleBy(_map, scale, d.localFocalPoint.dx, d.localFocalPoint.dy);
+      }
+      final double rotation = d.rotation - _lastRotation;
+      if (rotation.abs() > 1e-4) {
+        // MapLibre rotates by the angle between two points around the centre.
+        final Offset c = _size.center(Offset.zero);
+        const double r = 100;
+        b.rotateBy(
+          _map,
+          c.dx + r,
+          c.dy,
+          c.dx + r * math.cos(rotation),
+          c.dy + r * math.sin(rotation),
+        );
+      }
+    }
+    _lastScale = d.scale;
+    _lastRotation = d.rotation;
+  }
+
+  void _onPointerSignal(PointerSignalEvent e) {
+    if (_map == nullptr || e is! PointerScrollEvent) return;
+    final double scale = math.pow(2, -e.scrollDelta.dy / 300).toDouble();
+    Bindings.instance.scaleBy(
+      _map,
+      scale,
+      e.localPosition.dx,
+      e.localPosition.dy,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final double ratio = MediaQuery.devicePixelRatioOf(context);
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        final Size size = constraints.biggest;
+        if (_map == nullptr && _error == null && size.width >= 1 &&
+            size.height >= 1 && size.isFinite) {
+          _create(size, ratio);
+        } else {
+          _resize(size, ratio);
+        }
+        if (_error != null) {
+          return Center(child: Text('Map error: $_error'));
+        }
+        if (_textureId == null) return const SizedBox.expand();
+        return Listener(
+          onPointerSignal: _onPointerSignal,
+          child: GestureDetector(
+            onScaleStart: _onScaleStart,
+            onScaleUpdate: _onScaleUpdate,
+            // OpenGL renders bottom-up; Flutter's textures are top-down.
+            child: Transform.flip(
+              flipY: true,
+              child: Texture(textureId: _textureId!),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}

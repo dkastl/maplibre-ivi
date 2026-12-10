@@ -1,0 +1,17 @@
+name: maplibre_ivi_example
+description: Demo app for maplibre_ivi on ivi-homescreen.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: '>=3.8.0 <4.0.0'
+  flutter: '>=3.32.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  maplibre_ivi:
+    path: ../plugin
+
+flutter:
+  uses-material-design: true

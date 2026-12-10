@@ -1,0 +1,116 @@
+// FFI bindings for libmaplibre_ivi.so (plugin/native/include/maplibre_ivi.h).
+//
+// Copyright (c) 2026, the maplibre-ivi contributors. BSD-2-Clause.
+
+import 'dart:ffi';
+import 'dart:io';
+
+import 'package:ffi/ffi.dart';
+
+final class MlIviMapOptions extends Struct {
+  @Size()
+  external int structSize;
+  @Uint32()
+  external int width;
+  @Uint32()
+  external int height;
+  @Float()
+  external double pixelRatio;
+  external Pointer<Utf8> styleUrl;
+  external Pointer<Utf8> cachePath;
+  @Double()
+  external double latitude;
+  @Double()
+  external double longitude;
+  @Double()
+  external double zoom;
+  @Double()
+  external double bearing;
+  @Double()
+  external double pitch;
+}
+
+final class MlIviMap extends Opaque {}
+
+/// The native library. MAPLIBRE_IVI_LIBRARY names it explicitly; otherwise
+/// the dynamic linker searches (LD_LIBRARY_PATH, the bundle's lib folder).
+DynamicLibrary _open() {
+  final String? path = Platform.environment['MAPLIBRE_IVI_LIBRARY'];
+  return DynamicLibrary.open(
+    path != null && path.isNotEmpty ? path : 'libmaplibre_ivi.so',
+  );
+}
+
+class Bindings {
+  Bindings._(DynamicLibrary lib)
+    : create = lib
+          .lookupFunction<
+            Pointer<MlIviMap> Function(Pointer<MlIviMapOptions>),
+            Pointer<MlIviMap> Function(Pointer<MlIviMapOptions>)
+          >('mlivi_map_create'),
+      textureId = lib
+          .lookupFunction<
+            Int64 Function(Pointer<MlIviMap>),
+            int Function(Pointer<MlIviMap>)
+          >('mlivi_map_texture_id'),
+      setSize = lib
+          .lookupFunction<
+            Void Function(Pointer<MlIviMap>, Uint32, Uint32, Float),
+            void Function(Pointer<MlIviMap>, int, int, double)
+          >('mlivi_map_set_size'),
+      setStyleUrl = lib
+          .lookupFunction<
+            Void Function(Pointer<MlIviMap>, Pointer<Utf8>),
+            void Function(Pointer<MlIviMap>, Pointer<Utf8>)
+          >('mlivi_map_set_style_url'),
+      jumpTo = lib
+          .lookupFunction<
+            Void Function(Pointer<MlIviMap>, Double, Double, Double, Double, Double),
+            void Function(Pointer<MlIviMap>, double, double, double, double, double)
+          >('mlivi_map_jump_to'),
+      moveBy = lib
+          .lookupFunction<
+            Void Function(Pointer<MlIviMap>, Double, Double),
+            void Function(Pointer<MlIviMap>, double, double)
+          >('mlivi_map_move_by'),
+      scaleBy = lib
+          .lookupFunction<
+            Void Function(Pointer<MlIviMap>, Double, Double, Double),
+            void Function(Pointer<MlIviMap>, double, double, double)
+          >('mlivi_map_scale_by'),
+      rotateBy = lib
+          .lookupFunction<
+            Void Function(Pointer<MlIviMap>, Double, Double, Double, Double),
+            void Function(Pointer<MlIviMap>, double, double, double, double)
+          >('mlivi_map_rotate_by'),
+      pitchBy = lib
+          .lookupFunction<
+            Void Function(Pointer<MlIviMap>, Double),
+            void Function(Pointer<MlIviMap>, double)
+          >('mlivi_map_pitch_by'),
+      destroy = lib
+          .lookupFunction<
+            Void Function(Pointer<MlIviMap>),
+            void Function(Pointer<MlIviMap>)
+          >('mlivi_map_destroy'),
+      lastError = lib
+          .lookupFunction<Pointer<Utf8> Function(), Pointer<Utf8> Function()>(
+            'mlivi_last_error',
+          );
+
+  static final Bindings instance = Bindings._(_open());
+
+  final Pointer<MlIviMap> Function(Pointer<MlIviMapOptions>) create;
+  final int Function(Pointer<MlIviMap>) textureId;
+  final void Function(Pointer<MlIviMap>, int, int, double) setSize;
+  final void Function(Pointer<MlIviMap>, Pointer<Utf8>) setStyleUrl;
+  final void Function(Pointer<MlIviMap>, double, double, double, double, double)
+  jumpTo;
+  final void Function(Pointer<MlIviMap>, double, double) moveBy;
+  final void Function(Pointer<MlIviMap>, double, double, double) scaleBy;
+  final void Function(Pointer<MlIviMap>, double, double, double, double)
+  rotateBy;
+  final void Function(Pointer<MlIviMap>, double) pitchBy;
+  final void Function(Pointer<MlIviMap>) destroy;
+  final Pointer<Utf8> Function() lastError;
+}

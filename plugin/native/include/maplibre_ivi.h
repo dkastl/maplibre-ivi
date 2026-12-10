@@ -1,0 +1,73 @@
+/*
+ * maplibre-ivi: MapLibre Native rendered into a Flutter texture on
+ * ivi-homescreen. C API for Dart FFI.
+ *
+ * Copyright (c) 2026, the maplibre-ivi contributors. BSD-2-Clause.
+ *
+ * Threads: every function may be called from any thread (normally the Dart UI
+ * thread). Calls that change the map are queued to the map's own thread and
+ * return at once. Sizes are in logical pixels; the framebuffer is
+ * size * pixel_ratio.
+ */
+#ifndef MAPLIBRE_IVI_H_
+#define MAPLIBRE_IVI_H_
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define MLIVI_EXPORT __attribute__((visibility("default")))
+
+typedef struct MlIviMap MlIviMap;
+
+typedef struct MlIviMapOptions {
+  size_t struct_size; /* sizeof(MlIviMapOptions) */
+  uint32_t width;     /* logical pixels */
+  uint32_t height;
+  float pixel_ratio;
+  const char* style_url;  /* http(s):// or file:// */
+  const char* cache_path; /* SQLite file for the tile cache; NULL for none */
+  double latitude;
+  double longitude;
+  double zoom;
+  double bearing; /* degrees */
+  double pitch;   /* degrees */
+} MlIviMapOptions;
+
+/*
+ * Creates a map and registers its texture with the engine. Blocks until the
+ * texture is registered. Returns NULL on failure; see mlivi_last_error().
+ */
+MLIVI_EXPORT MlIviMap* mlivi_map_create(const MlIviMapOptions* options);
+
+/* The id to pass to Flutter's Texture widget. */
+MLIVI_EXPORT int64_t mlivi_map_texture_id(const MlIviMap* map);
+
+MLIVI_EXPORT void mlivi_map_set_size(MlIviMap* map, uint32_t width,
+                                     uint32_t height, float pixel_ratio);
+MLIVI_EXPORT void mlivi_map_set_style_url(MlIviMap* map, const char* url);
+MLIVI_EXPORT void mlivi_map_jump_to(MlIviMap* map, double latitude,
+                                    double longitude, double zoom,
+                                    double bearing, double pitch);
+/* Gestures, in logical pixels of the map view. */
+MLIVI_EXPORT void mlivi_map_move_by(MlIviMap* map, double dx, double dy);
+MLIVI_EXPORT void mlivi_map_scale_by(MlIviMap* map, double scale, double x,
+                                     double y);
+MLIVI_EXPORT void mlivi_map_rotate_by(MlIviMap* map, double x0, double y0,
+                                      double x1, double y1);
+MLIVI_EXPORT void mlivi_map_pitch_by(MlIviMap* map, double degrees);
+
+/* Unregisters the texture, stops the map thread and frees everything. */
+MLIVI_EXPORT void mlivi_map_destroy(MlIviMap* map);
+
+/* The last error on this thread, or "". */
+MLIVI_EXPORT const char* mlivi_last_error(void);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* MAPLIBRE_IVI_H_ */
