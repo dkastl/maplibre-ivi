@@ -11,15 +11,18 @@ LIBRARY="${MAPLIBRE_IVI_LIBRARY:-$WORK/plugin-build/libmaplibre_ivi.so}"
 OUT_DIR="${OUT_DIR:-$WORK/out-plugin}"
 SECONDS_RUN="${SECONDS_RUN:-60}"
 SHOTS="${SHOTS:-20 50}"
+# Live view: VNC_PORT=5900 serves the screen over VNC; SECONDS_RUN=0 runs
+# until stopped (no screenshots).
+VNC_PORT="${VNC_PORT:-}"
 : "${XDG_RUNTIME_DIR:=/run/user/$(id -u)}"
 export XDG_RUNTIME_DIR
 
 mkdir -p "$OUT_DIR" "$XDG_RUNTIME_DIR"
 rm -f "$OUT_DIR"/*.png
 
-SWAY_PID="" SHELL_PID=""
+SWAY_PID="" SHELL_PID="" VNC_PID=""
 cleanup() {
-  for pid in "$SHELL_PID" "$SWAY_PID"; do
+  for pid in "$SHELL_PID" "$VNC_PID" "$SWAY_PID"; do
     [ -n "$pid" ] && kill "$pid" 2>/dev/null || true
   done
 }
@@ -47,9 +50,17 @@ done
 DISPLAY_NAME="$(basename "$DISPLAY_NAME")"
 echo "sway display: $DISPLAY_NAME"
 
+if [ -n "$VNC_PORT" ]; then
+  WAYLAND_DISPLAY="$DISPLAY_NAME" wayvnc 0.0.0.0 "$VNC_PORT" > "$OUT_DIR/wayvnc.log" 2>&1 &
+  VNC_PID=$!
+  echo "VNC on port $VNC_PORT"
+fi
+TIMEOUT=(timeout -k 5 "$SECONDS_RUN")
+if [ "$SECONDS_RUN" = 0 ]; then TIMEOUT=(); SHOTS=""; fi
+
 WAYLAND_DISPLAY="$DISPLAY_NAME" MESA_LOADER_DRIVER_OVERRIDE=llvmpipe \
   MAPLIBRE_IVI_LIBRARY="$LIBRARY" \
-  timeout -k 5 "$SECONDS_RUN" "$HOMESCREEN" -b "$BUNDLE" \
+  "${TIMEOUT[@]}" "$HOMESCREEN" -b "$BUNDLE" \
     --backend=wayland-egl -w 1280 --height 720 \
     > "$OUT_DIR/homescreen.log" 2>&1 &
 SHELL_PID=$!
