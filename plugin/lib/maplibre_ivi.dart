@@ -75,7 +75,8 @@ class MapLibreMap extends StatefulWidget {
   final String styleUrl;
   final MapCamera initialCamera;
 
-  /// A file for MapLibre's tile cache; none when null.
+  /// A file for MapLibre's tile cache; none when null. Read once, when the
+  /// map is created.
   final String? cachePath;
   final MapLibreMapController? controller;
 
@@ -132,9 +133,16 @@ class _MapLibreMapState extends State<MapLibreMap> {
 
   void _resize(Size size, double ratio) {
     if (_map == nullptr || (size == _size && ratio == _ratio)) return;
-    if (size.width < 1 || size.height < 1) return;
+    if (!size.isFinite || size.width < 1 || size.height < 1) return;
+    if (ratio != _ratio) {
+      // MapLibre's renderer keeps the pixel ratio it was created with (for
+      // example when the window moves to a screen with another scale): start
+      // a new map. The camera goes back to initialCamera.
+      _destroy();
+      _create(size, ratio);
+      return;
+    }
     _size = size;
-    _ratio = ratio;
     Bindings.instance.setSize(
       _map,
       size.width.round(),
@@ -143,13 +151,34 @@ class _MapLibreMapState extends State<MapLibreMap> {
     );
   }
 
+  void _destroy() {
+    if (_map == nullptr) return;
+    widget.controller?._map = nullptr;
+    Bindings.instance.destroy(_map);
+    _map = nullptr;
+    _textureId = null;
+  }
+
+  @override
+  void didUpdateWidget(MapLibreMap oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller?._map = nullptr;
+      widget.controller?._map = _map;
+    }
+    if (oldWidget.styleUrl != widget.styleUrl && _map != nullptr) {
+      final Pointer<Utf8> url = widget.styleUrl.toNativeUtf8();
+      try {
+        Bindings.instance.setStyleUrl(_map, url);
+      } finally {
+        malloc.free(url);
+      }
+    }
+  }
+
   @override
   void dispose() {
-    if (_map != nullptr) {
-      widget.controller?._map = nullptr;
-      Bindings.instance.destroy(_map);
-      _map = nullptr;
-    }
+    _destroy();
     super.dispose();
   }
 
@@ -187,8 +216,10 @@ class _MapLibreMapState extends State<MapLibreMap> {
       final double rotation = d.rotation - _lastRotation;
       if (rotation.abs() > 1e-4) {
         // MapLibre rotates by the angle between two points around the centre.
+        // Its rotateBy moves the pivot for points within 200 px of the centre,
+        // so stay well outside that.
         final Offset c = _size.center(Offset.zero);
-        const double r = 100;
+        const double r = 300;
         b.rotateBy(
           _map,
           c.dx + r,

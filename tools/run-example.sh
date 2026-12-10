@@ -6,14 +6,18 @@ set -euo pipefail
 
 WORK="${WORK:-/work}"
 HOMESCREEN="${HOMESCREEN:-$WORK/build-ihs/shell/homescreen}"
-BUNDLE="${BUNDLE:-$WORK/ivi-homescreen/bundle/plugin-example-debug-arm64}"
+case "$(uname -m)" in aarch64|arm64) ARCH=arm64 ;; *) ARCH=x64 ;; esac
+BUNDLE="${BUNDLE:-$WORK/ivi-homescreen/bundle/plugin-example-debug-$ARCH}"
 LIBRARY="${MAPLIBRE_IVI_LIBRARY:-$WORK/plugin-build/libmaplibre_ivi.so}"
 OUT_DIR="${OUT_DIR:-$WORK/out-plugin}"
 SECONDS_RUN="${SECONDS_RUN:-60}"
 SHOTS="${SHOTS:-20 50}"
 # Live view: VNC_PORT=5900 serves the screen over VNC; SECONDS_RUN=0 runs
 # until stopped (no screenshots).
+# wayvnc has no password: VNC_ADDR is 0.0.0.0 so the container's published
+# port works; publish it on the host's loopback only (-p 127.0.0.1:5901:5900).
 VNC_PORT="${VNC_PORT:-}"
+VNC_ADDR="${VNC_ADDR:-0.0.0.0}"
 : "${XDG_RUNTIME_DIR:=/run/user/$(id -u)}"
 export XDG_RUNTIME_DIR
 
@@ -51,7 +55,7 @@ DISPLAY_NAME="$(basename "$DISPLAY_NAME")"
 echo "sway display: $DISPLAY_NAME"
 
 if [ -n "$VNC_PORT" ]; then
-  WAYLAND_DISPLAY="$DISPLAY_NAME" wayvnc 0.0.0.0 "$VNC_PORT" > "$OUT_DIR/wayvnc.log" 2>&1 &
+  WAYLAND_DISPLAY="$DISPLAY_NAME" wayvnc "$VNC_ADDR" "$VNC_PORT" > "$OUT_DIR/wayvnc.log" 2>&1 &
   VNC_PID=$!
   echo "VNC on port $VNC_PORT"
 fi
@@ -60,14 +64,17 @@ if [ "$SECONDS_RUN" = 0 ]; then TIMEOUT=(); SHOTS=""; fi
 
 WAYLAND_DISPLAY="$DISPLAY_NAME" MESA_LOADER_DRIVER_OVERRIDE=llvmpipe \
   MAPLIBRE_IVI_LIBRARY="$LIBRARY" \
-  "${TIMEOUT[@]}" "$HOMESCREEN" -b "$BUNDLE" \
+  ${TIMEOUT[@]+"${TIMEOUT[@]}"} "$HOMESCREEN" -b "$BUNDLE" \
     --backend=wayland-egl -w 1280 --height 720 \
     > "$OUT_DIR/homescreen.log" 2>&1 &
 SHELL_PID=$!
 
 start=$SECONDS
 for t in $SHOTS; do
-  while [ $((SECONDS - start)) -lt "$t" ]; do sleep 1; done
+  while [ $((SECONDS - start)) -lt "$t" ] && kill -0 "$SHELL_PID" 2>/dev/null; do
+    sleep 1
+  done
+  kill -0 "$SHELL_PID" 2>/dev/null || { echo "shell exited before ${t}s"; break; }
   WAYLAND_DISPLAY="$DISPLAY_NAME" grim "$OUT_DIR/frame-${t}s.png" 2>>"$OUT_DIR/grim.log" \
     && echo "captured frame-${t}s.png"
 done

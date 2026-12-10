@@ -33,7 +33,13 @@ MapLibre Native's `Map` lives on a thread of its own, with MapLibre's run loop a
 
 ### Three buffers
 
-The map renders into one of three textures, each with its own framebuffer and depth-stencil buffer. After a frame is finished (`glFinish`) it becomes the "front" texture and we mark a new frame. The engine's callback hands over the front texture; its release callback tells us when the engine no longer samples it. The map only renders into a texture that is neither the front one nor still held by the engine.
+The map renders into one of three textures, each with its own framebuffer and depth-stencil buffer. After a frame is finished (`glFinish`) it becomes the "front" texture and we mark a new frame. The engine's callback hands over the front texture; its release callback tells us when the engine no longer samples it. The map only renders into a texture that is neither the front one nor still held by the engine. If none is free, the frame is skipped and tried again 16 ms later.
+
+The frames are shared (reference-counted) between the map, the texture registration and every frame the engine holds, so a late engine callback never touches freed memory. At teardown, a texture the engine still holds after a second is leaked rather than deleted.
+
+### Pixel ratio
+
+MapLibre's renderer keeps the pixel ratio it was created with. When the ratio changes (the window moves to a screen with another scale), the widget creates a new map, and the camera goes back to `initialCamera`.
 
 ### Upside down
 
