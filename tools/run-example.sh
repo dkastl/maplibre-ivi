@@ -22,6 +22,11 @@ VNC_ADDR="${VNC_ADDR:-0.0.0.0}"
 export XDG_RUNTIME_DIR
 
 mkdir -p "$OUT_DIR" "$XDG_RUNTIME_DIR"
+# Sockets left by a container or machine restart: sway would not reuse them,
+# and the new one could not be told apart.
+if ! pgrep -x sway >/dev/null; then
+  rm -f "$XDG_RUNTIME_DIR"/wayland-* "$XDG_RUNTIME_DIR"/sway-ipc.* "$XDG_RUNTIME_DIR"/wayvncctl
+fi
 rm -f "$OUT_DIR"/*.png
 
 SWAY_PID="" SHELL_PID="" VNC_PID=""
