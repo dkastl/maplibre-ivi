@@ -1,5 +1,6 @@
-// Instrument cluster demo: two round gauges with the map between them, for a
-// wide cluster panel (1920x720). Black background, so on an LCD the edges of
+// Instrument cluster demo: two round gauges with the map between them, laid
+// out for a wide 1920x720 cluster panel (scaled to fit other sizes, which
+// also scales the map image). Black background, so on an LCD the edges of
 // the panel disappear into the dashboard.
 //
 // Speed and engine speed are simulated until vehicle signals come in (#10).
@@ -9,6 +10,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:maplibre_ivi/maplibre_ivi.dart';
 
@@ -62,27 +64,28 @@ class _ClusterPageState extends State<ClusterPage> {
   late final Timer _timer;
   final Stopwatch _clock = Stopwatch()..start();
 
-  double _speed = 0; // km/h
-  double _rpm = 800;
+  // Notifiers instead of setState: only the gauges repaint, the map and the
+  // rest of the tree are not rebuilt.
+  final ValueNotifier<double> _speed = ValueNotifier<double>(0); // km/h
+  final ValueNotifier<double> _rpm = ValueNotifier<double>(800);
 
   @override
   void initState() {
     super.initState();
     // A calm simulated city drive: speed swings between 15 and 55 km/h.
-    _timer = Timer.periodic(const Duration(milliseconds: 100), (_) {
+    _timer = Timer.periodic(const Duration(milliseconds: 40), (_) {
       final double t = _clock.elapsedMilliseconds / 1000;
       final double speed = 35 + 20 * math.sin(t / 8);
-      final double gearSpeed = speed % 20;
-      setState(() {
-        _speed = speed;
-        _rpm = speed < 1 ? 800 : 1100 + gearSpeed * 110;
-      });
+      _speed.value = speed;
+      _rpm.value = speed < 1 ? 800 : 1100 + (speed % 20) * 110;
     });
   }
 
   @override
   void dispose() {
     _timer.cancel();
+    _speed.dispose();
+    _rpm.dispose();
     super.dispose();
   }
 
@@ -134,15 +137,17 @@ class _ClusterPageState extends State<ClusterPage> {
           top: 70,
           width: 580,
           height: 580,
-          child: CustomPaint(
-            painter: _GaugePainter(
-              value: _rpm / 1000,
-              max: 8,
-              step: 1,
-              redFrom: 6.5,
-              label: '1/min × 1000',
+          child: _Gauge(
+            value: _rpm,
+            scale: 0.001,
+            max: 8,
+            step: 1,
+            redFrom: 6.5,
+            label: '1/min × 1000',
+            centre: ValueListenableBuilder<double>(
+              valueListenable: _speed,
+              builder: (_, double speed, _) => _Gear(speed: speed),
             ),
-            child: Center(child: _Gear(speed: _speed)),
           ),
         ),
         Positioned(
@@ -150,14 +155,14 @@ class _ClusterPageState extends State<ClusterPage> {
           top: 70,
           width: 580,
           height: 580,
-          child: CustomPaint(
-            painter: _GaugePainter(
-              value: _speed,
-              max: 180,
-              step: 20,
-              label: 'km/h',
+          child: _Gauge(
+            value: _speed,
+            max: 180,
+            step: 20,
+            centre: ValueListenableBuilder<double>(
+              valueListenable: _speed,
+              builder: (_, double speed, _) => _Speed(speed: speed),
             ),
-            child: Center(child: _Speed(speed: _speed)),
           ),
         ),
         const Positioned(left: 620, right: 620, top: 40, child: _TopBar()),
@@ -224,37 +229,86 @@ class _ArrowPainter extends CustomPainter {
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
-/// A round gauge: 240° of scale, ticks, numbers and a red needle.
-class _GaugePainter extends CustomPainter {
-  _GaugePainter({
+/// A round gauge: the scale is painted once, the needle on each change.
+class _Gauge extends StatelessWidget {
+  const _Gauge({
     required this.value,
     required this.max,
     required this.step,
-    required this.label,
+    required this.centre,
+    this.scale = 1,
     this.redFrom,
+    this.label,
   });
 
-  final double value;
+  final ValueListenable<double> value;
+  final double scale;
   final double max;
   final double step;
-  final String label;
   final double? redFrom;
+  final String? label;
+  final Widget centre;
 
-  static const double _start = math.pi * 5 / 6; // 150°, lower left
-  static const double _sweep = math.pi * 4 / 3; // 240°
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      fit: StackFit.expand,
+      children: <Widget>[
+        RepaintBoundary(
+          child: CustomPaint(
+            painter: _ScalePainter(
+              max: max,
+              step: step,
+              redFrom: redFrom,
+              label: label,
+            ),
+          ),
+        ),
+        RepaintBoundary(
+          child: CustomPaint(
+            painter: _NeedlePainter(value: value, scale: scale, max: max),
+          ),
+        ),
+        Center(child: RepaintBoundary(child: centre)),
+      ],
+    );
+  }
+}
 
-  double _angle(double v) => _start + _sweep * (v.clamp(0, max) / max);
+const double _gaugeStart = math.pi * 5 / 6; // 150°, lower left
+const double _gaugeSweep = math.pi * 4 / 3; // 240°, clockwise
+
+double _gaugeAngle(double v, double max) =>
+    _gaugeStart + _gaugeSweep * (v.clamp(0, max) / max);
+
+double _gaugeRadius(Size size) => size.shortestSide / 2 - 10;
+
+/// The fixed part: ring, red zone, ticks, numbers and unit.
+class _ScalePainter extends CustomPainter {
+  _ScalePainter({
+    required this.max,
+    required this.step,
+    this.redFrom,
+    this.label,
+  });
+
+  final double max;
+  final double step;
+  final double? redFrom;
+  final String? label;
+
+  double _angle(double v) => _gaugeAngle(v, max);
 
   @override
   void paint(Canvas canvas, Size size) {
     final Offset c = size.center(Offset.zero);
-    final double r = size.shortestSide / 2 - 10;
+    final double r = _gaugeRadius(size);
 
     // Outer ring.
     canvas.drawArc(
       Rect.fromCircle(center: c, radius: r),
-      _start,
-      _sweep,
+      _gaugeStart,
+      _gaugeSweep,
       false,
       Paint()
         ..color = const Color(0xFF2A2D33)
@@ -275,7 +329,7 @@ class _GaugePainter extends CustomPainter {
     }
 
     // Ticks and numbers.
-    final int minorPerStep = 4;
+    const int minorPerStep = 4;
     final int ticks = (max / step * minorPerStep).round();
     for (int i = 0; i <= ticks; i++) {
       final double v = i * step / minorPerStep;
@@ -305,30 +359,23 @@ class _GaugePainter extends CustomPainter {
           canvas,
           c + dir * (r - 84) - Offset(tp.width / 2, tp.height / 2),
         );
+        tp.dispose();
       }
     }
 
     // Unit label at the bottom.
-    final TextPainter unit = TextPainter(
-      text: TextSpan(
-        text: label,
-        style: const TextStyle(color: _dim, fontSize: 22),
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    unit.paint(canvas, c + Offset(-unit.width / 2, r * 0.62));
+    if (label != null) {
+      final TextPainter unit = TextPainter(
+        text: TextSpan(
+          text: label,
+          style: const TextStyle(color: _dim, fontSize: 22),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      unit.paint(canvas, c + Offset(-unit.width / 2, r * 0.62));
+      unit.dispose();
+    }
 
-    // Needle, from the inner circle outwards.
-    final double a = _angle(value);
-    final Offset dir = Offset(math.cos(a), math.sin(a));
-    canvas.drawLine(
-      c + dir * (r * 0.42),
-      c + dir * (r - 8),
-      Paint()
-        ..color = _accent
-        ..strokeWidth = 8
-        ..strokeCap = StrokeCap.round,
-    );
     canvas.drawCircle(
       c,
       r * 0.42,
@@ -340,7 +387,41 @@ class _GaugePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_GaugePainter old) => old.value != value;
+  bool shouldRepaint(_ScalePainter old) =>
+      old.max != max ||
+      old.step != step ||
+      old.redFrom != redFrom ||
+      old.label != label;
+}
+
+/// The moving part: the needle, from the inner circle outwards.
+class _NeedlePainter extends CustomPainter {
+  _NeedlePainter({required this.value, required this.scale, required this.max})
+    : super(repaint: value);
+
+  final ValueListenable<double> value;
+  final double scale;
+  final double max;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final Offset c = size.center(Offset.zero);
+    final double r = _gaugeRadius(size);
+    final double a = _gaugeAngle(value.value * scale, max);
+    final Offset dir = Offset(math.cos(a), math.sin(a));
+    canvas.drawLine(
+      c + dir * (r * 0.42),
+      c + dir * (r - 8),
+      Paint()
+        ..color = _accent
+        ..strokeWidth = 8
+        ..strokeCap = StrokeCap.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_NeedlePainter old) =>
+      old.value != value || old.scale != scale || old.max != max;
 }
 
 class _Speed extends StatelessWidget {
@@ -421,37 +502,50 @@ class _TopBar extends StatelessWidget {
   }
 }
 
-class _BottomBar extends StatelessWidget {
+class _BottomBar extends StatefulWidget {
   const _BottomBar();
+
+  @override
+  State<_BottomBar> createState() => _BottomBarState();
+}
+
+class _BottomBarState extends State<_BottomBar> {
+  late final Timer _timer;
+  DateTime _now = DateTime.now();
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      final DateTime now = DateTime.now();
+      if (now.minute != _now.minute) setState(() => _now = now);
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     const TextStyle style = TextStyle(color: _scale, fontSize: 30);
-    return StreamBuilder<DateTime>(
-      stream: Stream<DateTime>.periodic(
-        const Duration(seconds: 1),
-        (_) => DateTime.now(),
-      ),
-      initialData: DateTime.now(),
-      builder: (BuildContext context, AsyncSnapshot<DateTime> s) {
-        final DateTime now = s.data!;
-        final String time =
-            '${now.hour.toString().padLeft(2, '0')}:'
-            '${now.minute.toString().padLeft(2, '0')}';
-        return Row(
-          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+    final String time =
+        '${_now.hour.toString().padLeft(2, '0')}:'
+        '${_now.minute.toString().padLeft(2, '0')}';
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+      children: <Widget>[
+        Text(time, style: style),
+        const Row(
           children: <Widget>[
-            Text(time, style: style),
-            const Row(
-              children: <Widget>[
-                Icon(Icons.ac_unit, color: _dim, size: 26),
-                SizedBox(width: 6),
-                Text('8 °C', style: style),
-              ],
-            ),
+            Icon(Icons.ac_unit, color: _dim, size: 26),
+            SizedBox(width: 6),
+            Text('8 °C', style: style),
           ],
-        );
-      },
+        ),
+      ],
     );
   }
 }

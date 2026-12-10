@@ -20,6 +20,7 @@ VNC_PORT="${VNC_PORT:-}"
 # Window size; the cluster demo (MAPLIBRE_IVI_DEMO=cluster) wants 1920x720.
 WIDTH="${WIDTH:-1280}"
 HEIGHT="${HEIGHT:-720}"
+[[ $WIDTH =~ ^[0-9]+$ && $HEIGHT =~ ^[0-9]+$ ]] || { echo "WIDTH and HEIGHT must be numbers"; exit 1; }
 VNC_ADDR="${VNC_ADDR:-0.0.0.0}"
 : "${XDG_RUNTIME_DIR:=/run/user/$(id -u)}"
 export XDG_RUNTIME_DIR

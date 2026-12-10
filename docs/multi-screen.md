@@ -11,7 +11,8 @@ means for the map plugin, and the plan for a two-screen demo (issue #11).
 
 `example/lib/cluster.dart` is a cluster layout for a wide panel (1920x720, the
 size of many 12.3-inch clusters): two round gauges drawn in Flutter, the map in
-the middle, range, time and outside temperature. The black background lets the
+the middle, range, time and outside temperature. It is laid out for
+1920x720 and scaled to fit other sizes; the map image is scaled with it. The black background lets the
 panel's edges disappear into the dashboard on an LCD, which is why many
 clusters look round although the panel is a rectangle.
 
@@ -58,8 +59,9 @@ ivi-homescreen offers three ways. They differ in how many Flutter engines run.
   before maps run in more than one engine.
 - **Leased cluster process:** a separate process, so its own engine and
   registrar; nothing special for the plugin.
-- Two maps cost two renderers. On a GPU that is fine; on the CPU path it
-  halves the frame rate.
+- Two maps cost two renderers, so roughly twice the rendering work. On a GPU
+  that should be fine; on the CPU path (llvmpipe) it is noticeable. Not
+  measured yet.
 
 ## Plan for a two-screen demo
 

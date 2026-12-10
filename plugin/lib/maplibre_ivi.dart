@@ -230,12 +230,12 @@ class _MapLibreMapState extends State<MapLibreMap> {
     _lastRotation = d.rotation;
   }
 
-  /// Right mouse button drag: left/right rotates, up/down tilts (as in
-  /// MapLibre GL JS).
+  /// Right mouse button drag: left/right rotates, up/down tilts. Dragging
+  /// right raises the bearing, as MapLibre GL JS does below the centre.
   void _onPointerMove(PointerMoveEvent e) {
     if (_map == nullptr || (e.buttons & kSecondaryMouseButton) == 0) return;
     final Bindings b = Bindings.instance;
-    if (e.delta.dx != 0) b.bearingBy(_map, -e.delta.dx * 0.4);
+    if (e.delta.dx != 0) b.bearingBy(_map, e.delta.dx * 0.4);
     if (e.delta.dy != 0) b.pitchBy(_map, -e.delta.dy * 0.3);
   }
 
