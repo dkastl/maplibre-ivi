@@ -3,6 +3,7 @@
 # Ubuntu 24.04, the same base as ivi-homescreen's wayland-smoke CI job.
 # Rendering is on the CPU (Mesa llvmpipe) inside headless sway, so this
 # proves that the pieces fit together, not how fast they are.
+# Base image and packages are not pinned: fine for a spike, not for releases.
 FROM docker.io/library/ubuntu:24.04
 
 ENV DEBIAN_FRONTEND=noninteractive
@@ -12,9 +13,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       clang-19 llvm-19 lld-19 libc++-19-dev libc++abi-19-dev libclang-19-dev \
       libwayland-dev wayland-protocols libxkbcommon-dev \
       mesa-common-dev libegl1-mesa-dev libgles2-mesa-dev libgbm-dev libdrm-dev \
-      libegl-mesa0 libgl1-mesa-dri mesa-utils \
+      libegl-mesa0 libgl1-mesa-dri \
+      mesa-utils `# eglinfo, for debugging` \
       libglib2.0-dev libpugixml-dev libsystemd-dev \
-      sway grim foot \
+      sway grim \
       libcurl4-openssl-dev libuv1-dev libpng-dev libjpeg-dev libwebp-dev \
       libicu-dev libsqlite3-dev libglfw3-dev libglfw3-wayland zlib1g-dev \
       libbz2-dev libzstd-dev \
@@ -23,8 +25,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Rust for ihs_wl_server. Its rust-toolchain.toml picks the exact version.
 ENV RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo PATH=/opt/cargo/bin:$PATH
-RUN curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
 
 ENV XDG_RUNTIME_DIR=/run/user/0
 RUN mkdir -p /run/user/0 && chmod 700 /run/user/0
 WORKDIR /work
+COPY run.sh /usr/local/bin/run-spike
