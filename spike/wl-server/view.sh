@@ -2,7 +2,10 @@
 # Live view of the spike: headless sway with a VNC server (wayvnc), then
 # ivi-homescreen with the ihs_wl_server example app and the MapLibre client.
 # Connect from the host with a VNC viewer to localhost:5900.
+# wayvnc runs without a password: publish the port on the host's loopback
+# only (podman run -p 127.0.0.1:5900:5900 ...).
 # Runs until stopped (Ctrl-C, or kill the container process).
+# See docs/immersive-look.md.
 set -euo pipefail
 
 WORK="${WORK:-/work}"
@@ -33,6 +36,7 @@ PIDS=($!)
 trap 'kill "${PIDS[@]}" 2>/dev/null || true' EXIT
 
 for _ in $(seq 1 60); do [ -S "$XDG_RUNTIME_DIR/wayland-1" ] && break; sleep 0.5; done
+[ -S "$XDG_RUNTIME_DIR/wayland-1" ] || { echo "sway did not start; see $OUT_DIR/sway.log"; exit 1; }
 export WAYLAND_DISPLAY=wayland-1
 
 wayvnc 0.0.0.0 5900 > "$OUT_DIR/wayvnc.log" 2>&1 &
@@ -47,6 +51,8 @@ for _ in $(seq 1 120); do
   grep -q 'Wayland server listening' "$OUT_DIR/homescreen.log" 2>/dev/null && break
   sleep 0.5
 done
+grep -q 'Wayland server listening' "$OUT_DIR/homescreen.log" \
+  || { echo "ihs_wl_server did not start; see $OUT_DIR/homescreen.log"; exit 1; }
 WAYLAND_DISPLAY=wayland-ihs-0 MESA_LOADER_DRIVER_OVERRIDE=llvmpipe \
   "$OUT_DIR/map.sh" > "$OUT_DIR/map.log" 2>&1 &
 PIDS+=($!)

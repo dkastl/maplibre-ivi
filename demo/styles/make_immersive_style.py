@@ -7,7 +7,11 @@ teal water, sandy ground, fewer labels. With --ao it also sets the wall
 ambient occlusion properties from maplibre-native PR #4909, which a build
 without that PR does not know.
 
-Usage: make_immersive_style.py liberty.json out.json [--ao]
+Usage:
+  curl -sS https://tiles.openfreemap.org/styles/liberty -o liberty.json
+  make_immersive_style.py liberty.json out.json [--ao]
+
+The output keeps Liberty's sources and attribution.
 """
 import json
 import sys

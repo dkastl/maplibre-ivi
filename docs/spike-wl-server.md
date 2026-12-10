@@ -90,7 +90,7 @@ cmake --build build-linux-opengl --target mbgl-glfw
 run-spike
 ```
 
-Screenshots and logs land in `/work/out`. Copy them out with `podman cp maplibre-ivi-spike:/work/out .`.
+Screenshots and logs land in `/work/out`. To watch and use it live over VNC, see [the immersive look](immersive-look.md#live-view-over-vnc). Copy them out with `podman cp maplibre-ivi-spike:/work/out .`.
 
 ## Pitfalls found
 
