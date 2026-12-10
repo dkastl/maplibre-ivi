@@ -1,0 +1,783 @@
+// maplibre-ivi: MapLibre Native rendered into a Flutter texture on
+// ivi-homescreen, for Dart FFI. See docs/texture-plugin.md.
+//
+// Copyright (c) 2026, the maplibre-ivi contributors. BSD-2-Clause.
+
+#include "maplibre_ivi.h"
+
+#include <EGL/egl.h>
+#include <EGL/eglext.h>
+#include <GLES3/gl3.h>
+
+#include <flutter_texture_registrar.h>
+#include <ihs/platform_view.h>
+
+#include <mln/gfx/backend_scope.hpp>
+#include <mln/gfx/context.hpp>
+#include <mln/gl/renderable_resource.hpp>
+#include <mln/gl/renderer_backend.hpp>
+#include <mln/map/bound_options.hpp>
+#include <mln/map/camera.hpp>
+#include <mln/map/map.hpp>
+#include <mln/map/map_observer.hpp>
+#include <mln/map/map_options.hpp>
+#include <mln/renderer/renderer.hpp>
+#include <mln/renderer/renderer_frontend.hpp>
+#include <mln/storage/resource_options.hpp>
+#include <mln/style/style.hpp>
+#include <mln/util/client_options.hpp>
+#include <mln/util/run_loop.hpp>
+#include <mln/util/timer.hpp>
+
+#include <array>
+#include <cstdio>
+#include <cstdlib>
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <condition_variable>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+
+namespace {
+
+thread_local std::string g_last_error;
+
+// MAPLIBRE_IVI_DEBUG=1 logs the first frames of the texture hand-off.
+bool DebugEnabled() {
+  static const bool enabled = [] {
+    const char* v = getenv("MAPLIBRE_IVI_DEBUG");
+    return v != nullptr && v[0] != '\0' && v[0] != '0';
+  }();
+  return enabled;
+}
+std::atomic<int> g_debug_budget{200};
+#define MLIVI_DEBUG(...)                                         \
+  do {                                                           \
+    if (DebugEnabled() && g_debug_budget.fetch_sub(1) > 0) {     \
+      fprintf(stderr, "[maplibre_ivi] " __VA_ARGS__);            \
+      fputc('\n', stderr);                                       \
+    }                                                            \
+  } while (0)
+
+void SetError(std::string message) { g_last_error = std::move(message); }
+
+// Runs fn on ivi-homescreen's platform thread and waits for it. Inline when
+// already there (posting and waiting would deadlock).
+bool RunOnPlatformThread(const std::function<void()>& fn) {
+  if (ihs_pv_is_platform_thread != nullptr && ihs_pv_is_platform_thread()) {
+    fn();
+    return true;
+  }
+  if (ihs_pv_post_platform_task == nullptr) {
+    SetError("libihs_shared has no ihs_pv_post_platform_task (ABI too old)");
+    return false;
+  }
+  struct Task {
+    std::function<void()> fn;
+    std::mutex mutex;
+    std::condition_variable cv;
+    bool done = false;
+  };
+  // Shared ownership: a task dropped at engine shutdown never runs, and the
+  // waiter gives up after a timeout, so neither side may free it alone.
+  auto task = std::make_shared<Task>();
+  task->fn = fn;
+  auto* holder = new std::shared_ptr<Task>(task);
+  int rc = ihs_pv_post_platform_task(
+      [](void* user_data) {
+        auto* h = static_cast<std::shared_ptr<Task>*>(user_data);
+        auto t = *h;
+        delete h;
+        t->fn();
+        std::lock_guard<std::mutex> lock(t->mutex);
+        t->done = true;
+        t->cv.notify_all();
+      },
+      holder);
+  if (rc != IHS_PV_OK) {
+    delete holder;
+    SetError("ihs_pv_post_platform_task failed: " + std::to_string(rc));
+    return false;
+  }
+  std::unique_lock<std::mutex> lock(task->mutex);
+  if (!task->cv.wait_for(lock, std::chrono::seconds(10),
+                         [&] { return task->done; })) {
+    SetError("timed out waiting for the platform thread");
+    return false;
+  }
+  return true;
+}
+
+constexpr size_t kBufferCount = 3;
+constexpr auto kMinFrameInterval = std::chrono::milliseconds(16);
+
+// One render target: a texture the engine samples, with a framebuffer and a
+// depth-stencil buffer for MapLibre.
+struct Buffer {
+  GLuint texture = 0;
+  GLuint framebuffer = 0;
+  GLuint depth_stencil = 0;
+  mln::Size size;           // physical pixels
+  int engine_holds = 0;     // handed to the engine, release not yet seen
+  // Stable memory for the descriptor and name handed to the engine.
+  GLuint handle = 0;
+  FlutterDesktopGpuSurfaceDescriptor descriptor{};
+};
+
+class Map;
+
+// What the engine's per-frame callback and release callbacks touch, shared
+// between the map thread and the raster thread.
+//
+// Owned through shared_ptr by the map, by the texture registration (until the
+// engine confirms the unregistration) and by each frame the engine holds, so
+// a late engine callback never touches freed memory.
+struct SharedFrames {
+  std::mutex mutex;
+  std::condition_variable released;  // an engine hold ended
+  std::array<Buffer, kBufferCount> buffers;
+  int front = -1;  // last finished buffer, or -1
+};
+
+struct ReleaseContext {
+  std::shared_ptr<SharedFrames> frames;
+  int index;
+};
+
+class Backend final : public mln::gl::RendererBackend,
+                      public mln::gfx::Renderable {
+ public:
+  Backend(EGLDisplay display, EGLContext context, EGLSurface surface,
+          mln::Size physical_size, SharedFrames& frames,
+          std::function<void()> frame_ready);
+  ~Backend() override;
+
+  mln::gfx::Renderable& getDefaultRenderable() override { return *this; }
+
+  void SetPhysicalSize(mln::Size size) { setRenderableSize(size); }
+
+  // Before a frame, outside MapLibre's rendering: picks the buffer to draw
+  // into and (re)allocates it, so raw GL calls never happen mid-frame.
+  // False when every free buffer is still held by the engine: skip the frame.
+  bool PrepareFrame();
+
+  // Called by the renderable resource.
+  void Bind();
+  void Swap();
+
+  void DeleteBuffers();
+
+ protected:
+  void activate() override {
+    eglMakeCurrent(display_, surface_, surface_, context_);
+  }
+  void deactivate() override {}
+  mln::gl::ProcAddress getExtensionFunctionPointer(const char* name) override {
+    return reinterpret_cast<mln::gl::ProcAddress>(eglGetProcAddress(name));
+  }
+  void updateAssumedState() override {
+    // Only the framebuffer binding is unknown here. Do not assume a viewport:
+    // a surfaceless context starts with a 0x0 one, and a wrong assumption
+    // makes MapLibre skip glViewport, so every draw lands on zero pixels.
+    assumeFramebufferBinding(ImplicitFramebufferBinding);
+  }
+
+ private:
+  void EnsureStorage(Buffer& buffer);
+
+  EGLDisplay display_;
+  EGLContext context_;
+  EGLSurface surface_;
+  SharedFrames& frames_;
+  std::function<void()> frame_ready_;
+  int back_ = -1;
+};
+
+class Resource final : public mln::gl::RenderableResource {
+ public:
+  explicit Resource(Backend& backend) : backend_(backend) {}
+  void bind() override { backend_.Bind(); }
+  void swap() override { backend_.Swap(); }
+
+ private:
+  Backend& backend_;
+};
+
+Backend::Backend(EGLDisplay display, EGLContext context, EGLSurface surface,
+                 mln::Size physical_size, SharedFrames& frames,
+                 std::function<void()> frame_ready)
+    : mln::gl::RendererBackend(mln::gfx::ContextMode::Unique),
+      mln::gfx::Renderable(physical_size, std::make_unique<Resource>(*this)),
+      display_(display),
+      context_(context),
+      surface_(surface),
+      frames_(frames),
+      frame_ready_(std::move(frame_ready)) {}
+
+Backend::~Backend() = default;
+
+void Backend::EnsureStorage(Buffer& buffer) {
+  const mln::Size size = getSize();
+  if (buffer.texture != 0 && buffer.size == size) return;
+  if (buffer.texture == 0) {
+    glGenTextures(1, &buffer.texture);
+    glGenFramebuffers(1, &buffer.framebuffer);
+    glGenRenderbuffers(1, &buffer.depth_stencil);
+  }
+  glBindTexture(GL_TEXTURE_2D, buffer.texture);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, size.width, size.height, 0, GL_RGBA,
+               GL_UNSIGNED_BYTE, nullptr);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  glBindRenderbuffer(GL_RENDERBUFFER, buffer.depth_stencil);
+  glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, size.width,
+                        size.height);
+  glBindFramebuffer(GL_FRAMEBUFFER, buffer.framebuffer);
+  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
+                         buffer.texture, 0);
+  glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT,
+                            GL_RENDERBUFFER, buffer.depth_stencil);
+  if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+    fprintf(stderr, "[maplibre_ivi] framebuffer incomplete: 0x%x\n",
+            glCheckFramebufferStatus(GL_FRAMEBUFFER));
+  }
+  MLIVI_DEBUG("buffer texture %u allocated %ux%u", buffer.texture, size.width,
+              size.height);
+  buffer.size = size;
+  // We changed GL state behind MapLibre's back.
+  getContext().setDirtyState();
+}
+
+bool Backend::PrepareFrame() {
+  {
+    std::lock_guard<std::mutex> lock(frames_.mutex);
+    back_ = -1;
+    for (int i = 0; i < static_cast<int>(kBufferCount); ++i) {
+      const Buffer& b = frames_.buffers[i];
+      if (i != frames_.front && b.engine_holds == 0) {
+        back_ = i;
+        break;
+      }
+    }
+  }
+  // Never draw into (or reallocate) a texture the engine may be sampling.
+  if (back_ < 0) return false;
+  EnsureStorage(frames_.buffers[back_]);
+  return true;
+}
+
+void Backend::Bind() {
+  if (back_ < 0) return;
+  setFramebufferBinding(frames_.buffers[back_].framebuffer);
+  setScissorTest(0, 0, 0, 0);  // off, as MapLibre's own offscreen backend does
+  setViewport(0, 0, getSize());
+}
+
+void Backend::Swap() {
+  if (back_ < 0) return;
+  // Everything must be finished before the engine samples it (contract of
+  // kFlutterDesktopGpuSurfaceTypeGlTexture2DPerFrame).
+  glFinish();
+  {
+    std::lock_guard<std::mutex> lock(frames_.mutex);
+    frames_.front = back_;
+  }
+  MLIVI_DEBUG("frame finished in buffer %d", back_);
+  back_ = -1;
+  frame_ready_();
+}
+
+void Backend::DeleteBuffers() {
+  std::unique_lock<std::mutex> lock(frames_.mutex);
+  frames_.front = -1;  // the engine gets no more frames
+  // Give the engine a moment to release what it holds.
+  frames_.released.wait_for(lock, std::chrono::seconds(1), [this] {
+    for (const Buffer& b : frames_.buffers) {
+      if (b.engine_holds > 0) return false;
+    }
+    return true;
+  });
+  for (Buffer& b : frames_.buffers) {
+    if (b.texture == 0) continue;
+    glDeleteFramebuffers(1, &b.framebuffer);
+    glDeleteRenderbuffers(1, &b.depth_stencil);
+    if (b.engine_holds == 0) {
+      glDeleteTextures(1, &b.texture);
+    } else {
+      // Still sampled: leak the texture rather than pull it from under the
+      // engine. Only happens if the engine never releases it.
+      fprintf(stderr, "[maplibre_ivi] texture %u still held at teardown\n",
+              b.texture);
+    }
+    b.texture = b.framebuffer = b.depth_stencil = 0;
+    b.size = {};
+  }
+}
+
+// Logs map events with MAPLIBRE_IVI_DEBUG=1; does nothing otherwise.
+class DebugObserver final : public mln::MapObserver {
+ public:
+  void onDidFinishLoadingStyle() override { MLIVI_DEBUG("style loaded"); }
+  void onDidFailLoadingMap(mln::MapLoadError, const std::string& msg) override {
+    fprintf(stderr, "[maplibre_ivi] map failed to load: %s\n", msg.c_str());
+  }
+  void onDidFinishLoadingMap() override { MLIVI_DEBUG("map loaded"); }
+  void onDidBecomeIdle() override { MLIVI_DEBUG("map idle"); }
+  void onShaderCompileFailed(mln::shaders::BuiltIn, mln::gfx::Backend::Type,
+                             const std::string& msg) override {
+    fprintf(stderr, "[maplibre_ivi] shader failed: %s\n", msg.c_str());
+  }
+  void onRenderError(std::exception_ptr e) override {
+    try {
+      if (e) std::rethrow_exception(e);
+    } catch (const std::exception& ex) {
+      fprintf(stderr, "[maplibre_ivi] render error: %s\n", ex.what());
+    } catch (...) {
+      fprintf(stderr, "[maplibre_ivi] render error\n");
+    }
+  }
+  void onDidFinishRenderingFrame(const RenderFrameStatus& status) override {
+    MLIVI_DEBUG("frame rendered: needsRepaint=%d placementChanged=%d",
+                status.needsRepaint, status.placementChanged);
+  }
+};
+
+class Frontend final : public mln::RendererFrontend {
+ public:
+  Frontend(Backend& backend, float pixel_ratio)
+      : backend_(backend),
+        renderer_(std::make_unique<mln::Renderer>(backend, pixel_ratio)) {}
+  ~Frontend() override { reset(); }
+
+  void reset() override {
+    if (!renderer_) return;
+    mln::gfx::BackendScope guard{backend_,
+                                 mln::gfx::BackendScope::ScopeType::Implicit};
+    renderer_.reset();
+  }
+  void setObserver(mln::RendererObserver& observer) override {
+    if (renderer_) renderer_->setObserver(&observer);
+  }
+  void update(std::shared_ptr<mln::UpdateParameters> params) override {
+    params_ = std::move(params);
+    ScheduleRender();
+  }
+  const mln::TaggedScheduler& getThreadPool() const override {
+    return backend_.getThreadPool();
+  }
+
+  void ScheduleRender() {
+    if (scheduled_) return;
+    scheduled_ = true;
+    const auto now = std::chrono::steady_clock::now();
+    const auto wait = last_render_ + kMinFrameInterval > now
+                          ? last_render_ + kMinFrameInterval - now
+                          : std::chrono::steady_clock::duration::zero();
+    timer_.start(std::chrono::duration_cast<mln::Duration>(wait),
+                 mln::Duration::zero(), [this] { Render(); });
+  }
+
+ private:
+  void Render() {
+    scheduled_ = false;
+    if (!renderer_ || !params_) return;
+    last_render_ = std::chrono::steady_clock::now();
+    mln::gfx::BackendScope guard{backend_,
+                                 mln::gfx::BackendScope::ScopeType::Implicit};
+    if (!backend_.PrepareFrame()) {
+      ScheduleRender();  // try again once the engine released a buffer
+      return;
+    }
+    auto params = params_;  // render() may call update() and replace params_
+    renderer_->render(params);
+  }
+
+  Backend& backend_;
+  std::unique_ptr<mln::Renderer> renderer_;
+  std::shared_ptr<mln::UpdateParameters> params_;
+  mln::util::Timer timer_;
+  bool scheduled_ = false;
+  std::chrono::steady_clock::time_point last_render_{};
+};
+
+}  // namespace
+
+struct MlIviMap {
+  // Set on the platform thread at creation.
+  FlutterDesktopTextureRegistrarRef registrar = nullptr;
+  int64_t texture_id = -1;
+  EGLDisplay display = EGL_NO_DISPLAY;
+  EGLConfig config = nullptr;
+  EGLContext share_context = EGL_NO_CONTEXT;
+
+  std::shared_ptr<SharedFrames> frames = std::make_shared<SharedFrames>();
+  // The engine's user_data: owns a reference to frames until the engine
+  // confirms the unregistration (or forever, if it never does).
+  std::shared_ptr<SharedFrames>* registration = nullptr;
+  float pixel_ratio = 1.0f;  // fixed at creation, like MapLibre's renderer
+  FlutterDesktopTextureInfo texture_info{};
+
+  // Map thread and what lives on it.
+  std::thread thread;
+  mln::util::RunLoop* loop = nullptr;
+  std::mutex start_mutex;
+  std::condition_variable start_cv;
+  bool started = false;
+  bool start_ok = false;
+  std::string start_error;
+
+  std::unique_ptr<Backend> backend;
+  std::unique_ptr<Frontend> frontend;
+  DebugObserver observer;
+  std::unique_ptr<mln::Map> map;
+  EGLContext context = EGL_NO_CONTEXT;
+  EGLSurface surface = EGL_NO_SURFACE;
+
+  // Posts fn to the map thread.
+  template <typename Fn>
+  void Post(Fn&& fn) {
+    if (loop != nullptr) loop->invoke(std::forward<Fn>(fn));
+  }
+};
+
+namespace {
+
+// The engine's per-frame callback (raster thread).
+const FlutterDesktopGpuSurfaceDescriptor* ObtainDescriptor(size_t /*width*/,
+                                                           size_t /*height*/,
+                                                           void* user_data) {
+  const auto& frames = *static_cast<std::shared_ptr<SharedFrames>*>(user_data);
+  std::lock_guard<std::mutex> lock(frames->mutex);
+  MLIVI_DEBUG("engine asks for a frame (front=%d)", frames->front);
+  if (frames->front < 0) return nullptr;
+  Buffer& b = frames->buffers[frames->front];
+  if (b.texture == 0) return nullptr;
+  b.engine_holds += 1;
+  b.handle = b.texture;
+  auto* release = new ReleaseContext{frames, frames->front};
+  b.descriptor = FlutterDesktopGpuSurfaceDescriptor{};
+  b.descriptor.struct_size = sizeof(FlutterDesktopGpuSurfaceDescriptor);
+  b.descriptor.handle = &b.handle;
+  b.descriptor.width = b.size.width;
+  b.descriptor.height = b.size.height;
+  b.descriptor.visible_width = b.size.width;
+  b.descriptor.visible_height = b.size.height;
+  b.descriptor.format = kFlutterDesktopPixelFormatRGBA8888;
+  b.descriptor.release_callback = [](void* ctx) {
+    auto* r = static_cast<ReleaseContext*>(ctx);
+    {
+      std::lock_guard<std::mutex> l(r->frames->mutex);
+      r->frames->buffers[r->index].engine_holds -= 1;
+    }
+    r->frames->released.notify_all();
+    delete r;
+  };
+  b.descriptor.release_context = release;
+  return &b.descriptor;
+}
+
+// Unregisters the texture. The engine's completion callback frees the
+// registration's reference to the frames. Waits for it (bounded) unless
+// called on the platform thread, where the callback may need that thread.
+void Unregister(FlutterDesktopTextureRegistrarRef registrar, int64_t texture_id,
+                std::shared_ptr<SharedFrames>* registration) {
+  struct Done {
+    std::mutex mutex;
+    std::condition_variable cv;
+    bool done = false;
+    std::shared_ptr<SharedFrames>* registration;
+  };
+  auto done = std::make_shared<Done>();
+  done->registration = registration;
+  auto* holder = new std::shared_ptr<Done>(done);
+  const bool on_platform =
+      ihs_pv_is_platform_thread != nullptr && ihs_pv_is_platform_thread();
+  // Captures values only: the caller may be gone when this runs.
+  const bool ran = RunOnPlatformThread([registrar, texture_id, holder] {
+    FlutterDesktopTextureRegistrarUnregisterExternalTexture(
+        registrar, texture_id,
+        [](void* ctx) {
+          auto* h = static_cast<std::shared_ptr<Done>*>(ctx);
+          auto d = *h;
+          delete h;
+          delete d->registration;
+          std::lock_guard<std::mutex> lock(d->mutex);
+          d->done = true;
+          d->cv.notify_all();
+        },
+        holder);
+  });
+  // If it did not run, holder and the registration leak on purpose: the task
+  // may still run later and needs them.
+  if (!ran || on_platform) return;
+  std::unique_lock<std::mutex> lock(done->mutex);
+  done->cv.wait_for(lock, std::chrono::seconds(5), [&] { return done->done; });
+}
+
+void MapThread(MlIviMap* m, MlIviMapOptions options, std::string style_url,
+               std::string cache_path) {
+  auto fail = [m](std::string error) {
+    std::lock_guard<std::mutex> lock(m->start_mutex);
+    m->start_error = std::move(error);
+    m->started = true;
+    m->start_ok = false;
+    m->start_cv.notify_all();
+  };
+
+  // A GLES 3 context in the shell's share group, so the engine can sample
+  // our textures.
+  const EGLint context_attribs[] = {EGL_CONTEXT_MAJOR_VERSION, 3, EGL_NONE};
+  m->context = eglCreateContext(m->display, m->config, m->share_context,
+                                context_attribs);
+  if (m->context == EGL_NO_CONTEXT) {
+    fail("eglCreateContext failed: " + std::to_string(eglGetError()));
+    return;
+  }
+  // Surfaceless if the driver allows it, else a 1x1 pbuffer.
+  if (eglMakeCurrent(m->display, EGL_NO_SURFACE, EGL_NO_SURFACE, m->context) !=
+      EGL_TRUE) {
+    const EGLint pbuffer_attribs[] = {EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE};
+    m->surface = eglCreatePbufferSurface(m->display, m->config, pbuffer_attribs);
+    if (m->surface == EGL_NO_SURFACE ||
+        eglMakeCurrent(m->display, m->surface, m->surface, m->context) !=
+            EGL_TRUE) {
+      const EGLint error = eglGetError();
+      if (m->surface != EGL_NO_SURFACE) eglDestroySurface(m->display, m->surface);
+      m->surface = EGL_NO_SURFACE;
+      eglDestroyContext(m->display, m->context);
+      m->context = EGL_NO_CONTEXT;
+      fail("eglMakeCurrent failed: " + std::to_string(error));
+      return;
+    }
+  }
+
+  mln::util::RunLoop loop;
+  m->loop = &loop;
+  MLIVI_DEBUG("options: %ux%u ratio=%.2f lat=%f lon=%f zoom=%f bearing=%f pitch=%f style=%s",
+              options.width, options.height, options.pixel_ratio, options.latitude,
+              options.longitude, options.zoom, options.bearing, options.pitch,
+              style_url.c_str());
+
+  const float ratio = m->pixel_ratio;
+  const mln::Size logical{options.width, options.height};
+  const mln::Size physical{
+      static_cast<uint32_t>(std::lround(options.width * ratio)),
+      static_cast<uint32_t>(std::lround(options.height * ratio))};
+
+  m->backend = std::make_unique<Backend>(
+      m->display, m->context, m->surface, physical, *m->frames, [m] {
+        const bool ok =
+            FlutterDesktopTextureRegistrarMarkExternalTextureFrameAvailable(
+                m->registrar, m->texture_id);
+        MLIVI_DEBUG("frame marked available: %s", ok ? "ok" : "refused");
+      });
+  m->frontend = std::make_unique<Frontend>(*m->backend, ratio);
+
+  mln::ResourceOptions resource_options;
+  if (!cache_path.empty()) resource_options.withCachePath(cache_path);
+  m->map = std::make_unique<mln::Map>(
+      *m->frontend, m->observer,
+      mln::MapOptions().withSize(logical).withPixelRatio(ratio),
+      resource_options);
+  // Up to 85 degrees of tilt (MapLibre's default stops at 60), for a view
+  // from the driver's seat.
+  m->map->setBounds(mln::BoundOptions().withMaxPitch(85));
+  m->map->jumpTo(mln::CameraOptions()
+                     .withCenter(mln::LatLng{options.latitude, options.longitude})
+                     .withZoom(options.zoom)
+                     .withBearing(options.bearing)
+                     .withPitch(options.pitch));
+  // Test switches: MAPLIBRE_IVI_STYLE overrides the style,
+  // MAPLIBRE_IVI_TILE_BORDERS=1 draws MapLibre's tile borders.
+  if (const char* v = getenv("MAPLIBRE_IVI_STYLE"); v != nullptr && v[0]) {
+    style_url = v;
+  }
+  if (const char* v = getenv("MAPLIBRE_IVI_TILE_BORDERS"); v != nullptr && v[0] == '1') {
+    m->map->setDebug(mln::MapDebugOptions::TileBorders);
+  }
+  if (!style_url.empty()) m->map->getStyle().loadURL(style_url);
+
+  {
+    std::lock_guard<std::mutex> lock(m->start_mutex);
+    m->started = true;
+    m->start_ok = true;
+    m->start_cv.notify_all();
+  }
+
+  loop.run();
+
+  // Tear down on this thread, with our context current.
+  m->map.reset();
+  m->frontend.reset();
+  {
+    mln::gfx::BackendScope guard{*m->backend,
+                                 mln::gfx::BackendScope::ScopeType::Implicit};
+    m->backend->DeleteBuffers();
+  }
+  m->backend.reset();
+  m->loop = nullptr;
+  eglMakeCurrent(m->display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+  if (m->surface != EGL_NO_SURFACE) eglDestroySurface(m->display, m->surface);
+  eglDestroyContext(m->display, m->context);
+}
+
+}  // namespace
+
+extern "C" {
+
+MLIVI_EXPORT MlIviMap* mlivi_map_create(const MlIviMapOptions* options) {
+  g_last_error.clear();
+  if (options == nullptr || options->struct_size < sizeof(MlIviMapOptions) ||
+      options->width == 0 || options->height == 0) {
+    SetError("invalid options");
+    return nullptr;
+  }
+  if (ihs_pv_texture_registrar == nullptr || ihs_pv_egl_context == nullptr) {
+    SetError("libihs_shared lacks texture support (needs ABI 1.27 or newer)");
+    return nullptr;
+  }
+
+  auto m = std::make_unique<MlIviMap>();
+  m->pixel_ratio = options->pixel_ratio > 0 ? options->pixel_ratio : 1.0f;
+  m->registration = new std::shared_ptr<SharedFrames>(m->frames);
+  // Shared with the task: if the wait below times out, the task may still run.
+  auto error = std::make_shared<std::string>();
+  MlIviMap* raw = m.get();
+  const bool ran = RunOnPlatformThread([raw, error] {
+    MlIviMap* m = raw;
+    m->registrar = ihs_pv_texture_registrar();
+    if (m->registrar == nullptr) {
+      *error = "no texture registrar (engine not running?)";
+      return;
+    }
+    IhsEglContext egl{};
+    egl.struct_size = sizeof(egl);
+    if (ihs_pv_egl_context(&egl) != IHS_PV_OK || egl.egl_display == nullptr) {
+      *error = "not an EGL backend (a Vulkan backend needs a different path)";
+      return;
+    }
+    m->display = static_cast<EGLDisplay>(egl.egl_display);
+    m->config = static_cast<EGLConfig>(egl.egl_config);
+    m->share_context = static_cast<EGLContext>(egl.egl_context);
+
+    m->texture_info.type = kFlutterDesktopGpuSurfaceTexture;
+    m->texture_info.gpu_surface_config.struct_size =
+        sizeof(FlutterDesktopGpuSurfaceTextureConfig);
+    m->texture_info.gpu_surface_config.type =
+        kFlutterDesktopGpuSurfaceTypeGlTexture2DPerFrame;
+    m->texture_info.gpu_surface_config.callback = ObtainDescriptor;
+    m->texture_info.gpu_surface_config.user_data = m->registration;
+    m->texture_id = FlutterDesktopTextureRegistrarRegisterExternalTexture(
+        m->registrar, &m->texture_info);
+    if (m->texture_id < 0) *error = "texture registration refused";
+    MLIVI_DEBUG("texture registered: id=%lld", static_cast<long long>(m->texture_id));
+  });
+  if (!ran) {
+    // The task may still run later and write into the map: leak it on purpose.
+    m.release();
+    return nullptr;
+  }
+  if (!error->empty()) {
+    SetError(*error);
+    if (raw->texture_id < 0) delete raw->registration;
+    return nullptr;
+  }
+
+  raw->thread = std::thread(MapThread, raw, *options,
+                            options->style_url ? options->style_url : "",
+                            options->cache_path ? options->cache_path : "");
+  {
+    std::unique_lock<std::mutex> lock(raw->start_mutex);
+    raw->start_cv.wait(lock, [raw] { return raw->started; });
+  }
+  if (!raw->start_ok) {
+    raw->thread.join();
+    const std::string start_error = raw->start_error;
+    Unregister(raw->registrar, raw->texture_id, raw->registration);
+    SetError(start_error);
+    return nullptr;
+  }
+  return m.release();
+}
+
+MLIVI_EXPORT int64_t mlivi_map_texture_id(const MlIviMap* map) {
+  return map != nullptr ? map->texture_id : -1;
+}
+
+MLIVI_EXPORT void mlivi_map_set_size(MlIviMap* m, uint32_t width,
+                                     uint32_t height, float pixel_ratio) {
+  if (m == nullptr || width == 0 || height == 0) return;
+  // The pixel ratio is fixed at creation (MapLibre's renderer keeps it), so
+  // pixel_ratio is ignored here; recreate the map to change it.
+  (void)pixel_ratio;
+  m->Post([m, width, height] {
+    const float ratio = m->pixel_ratio;
+    m->backend->SetPhysicalSize(
+        {static_cast<uint32_t>(std::lround(width * ratio)),
+         static_cast<uint32_t>(std::lround(height * ratio))});
+    m->map->setSize({width, height});
+  });
+}
+
+MLIVI_EXPORT void mlivi_map_set_style_url(MlIviMap* m, const char* url) {
+  if (m == nullptr || url == nullptr) return;
+  std::string u(url);
+  m->Post([m, u] { m->map->getStyle().loadURL(u); });
+}
+
+MLIVI_EXPORT void mlivi_map_jump_to(MlIviMap* m, double latitude,
+                                    double longitude, double zoom,
+                                    double bearing, double pitch) {
+  if (m == nullptr) return;
+  m->Post([=] {
+    m->map->jumpTo(mln::CameraOptions()
+                       .withCenter(mln::LatLng{latitude, longitude})
+                       .withZoom(zoom)
+                       .withBearing(bearing)
+                       .withPitch(pitch));
+  });
+}
+
+MLIVI_EXPORT void mlivi_map_move_by(MlIviMap* m, double dx, double dy) {
+  if (m == nullptr) return;
+  m->Post([=] { m->map->moveBy({dx, dy}); });
+}
+
+MLIVI_EXPORT void mlivi_map_scale_by(MlIviMap* m, double scale, double x,
+                                     double y) {
+  if (m == nullptr) return;
+  m->Post([=] { m->map->scaleBy(scale, mln::ScreenCoordinate{x, y}); });
+}
+
+MLIVI_EXPORT void mlivi_map_rotate_by(MlIviMap* m, double x0, double y0,
+                                      double x1, double y1) {
+  if (m == nullptr) return;
+  m->Post([=] { m->map->rotateBy({x0, y0}, {x1, y1}); });
+}
+
+MLIVI_EXPORT void mlivi_map_pitch_by(MlIviMap* m, double degrees) {
+  if (m == nullptr) return;
+  m->Post([=] { m->map->pitchBy(degrees); });
+}
+
+MLIVI_EXPORT void mlivi_map_destroy(MlIviMap* m) {
+  if (m == nullptr) return;
+  // 1. No new frames reach the engine.
+  Unregister(m->registrar, m->texture_id, m->registration);
+  // 2. Stop the map thread; it frees the map and GL objects itself.
+  if (m->loop != nullptr) {
+    m->loop->invoke([m] { m->loop->stop(); });
+  }
+  if (m->thread.joinable()) m->thread.join();
+  delete m;
+}
+
+MLIVI_EXPORT const char* mlivi_last_error(void) { return g_last_error.c_str(); }
+
+}  // extern "C"
