@@ -88,6 +88,11 @@ class Bindings {
             Void Function(Pointer<MlIviMap>, Double),
             void Function(Pointer<MlIviMap>, double)
           >('mlivi_map_pitch_by'),
+      bearingBy = lib
+          .lookupFunction<
+            Void Function(Pointer<MlIviMap>, Double),
+            void Function(Pointer<MlIviMap>, double)
+          >('mlivi_map_bearing_by'),
       destroy = lib
           .lookupFunction<
             Void Function(Pointer<MlIviMap>),
@@ -111,6 +116,7 @@ class Bindings {
   final void Function(Pointer<MlIviMap>, double, double, double, double)
   rotateBy;
   final void Function(Pointer<MlIviMap>, double) pitchBy;
+  final void Function(Pointer<MlIviMap>, double) bearingBy;
   final void Function(Pointer<MlIviMap>) destroy;
   final Pointer<Utf8> Function() lastError;
 }

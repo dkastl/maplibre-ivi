@@ -766,6 +766,14 @@ MLIVI_EXPORT void mlivi_map_pitch_by(MlIviMap* m, double degrees) {
   m->Post([=] { m->map->pitchBy(degrees); });
 }
 
+MLIVI_EXPORT void mlivi_map_bearing_by(MlIviMap* m, double degrees) {
+  if (m == nullptr) return;
+  m->Post([=] {
+    const double bearing = m->map->getCameraOptions().bearing.value_or(0);
+    m->map->jumpTo(mln::CameraOptions().withBearing(bearing + degrees));
+  });
+}
+
 MLIVI_EXPORT void mlivi_map_destroy(MlIviMap* m) {
   if (m == nullptr) return;
   // 1. No new frames reach the engine.

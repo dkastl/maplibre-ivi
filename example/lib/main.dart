@@ -1,5 +1,7 @@
 // Demo app for maplibre_ivi: a full-screen map of Tokyo Station in 3D, with
-// buttons to tilt the map and jump between places.
+// buttons to tilt the map and jump between places. With the Dart argument
+// --cluster (or MAPLIBRE_IVI_DEMO=cluster) it shows an instrument cluster
+// instead (cluster.dart).
 //
 // Copyright (c) 2026, the maplibre-ivi contributors. BSD-2-Clause.
 
@@ -8,6 +10,8 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:maplibre_ivi/maplibre_ivi.dart';
+
+import 'cluster.dart';
 
 const String _style = String.fromEnvironment(
   'STYLE_URL',
@@ -29,7 +33,11 @@ const List<(String, MapCamera)> _places = <(String, MapCamera)>[
   ),
 ];
 
-void main() => runApp(const DemoApp());
+void main(List<String> args) {
+  final bool cluster = args.contains('--cluster') ||
+      Platform.environment['MAPLIBRE_IVI_DEMO'] == 'cluster';
+  runApp(cluster ? const ClusterApp() : const DemoApp());
+}
 
 class DemoApp extends StatelessWidget {
   const DemoApp({super.key});
@@ -122,6 +130,16 @@ class _MapPageState extends State<MapPage> {
                                 onPressed: () => _controller.jumpTo(camera),
                                 child: Text(name),
                               ),
+                            IconButton(
+                              tooltip: 'Turn left',
+                              onPressed: () => _controller.bearingBy(-15),
+                              icon: const Icon(Icons.rotate_left),
+                            ),
+                            IconButton(
+                              tooltip: 'Turn right',
+                              onPressed: () => _controller.bearingBy(15),
+                              icon: const Icon(Icons.rotate_right),
+                            ),
                             IconButton(
                               tooltip: 'Less tilt',
                               onPressed: () => _controller.pitchBy(-10),
