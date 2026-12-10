@@ -12,6 +12,10 @@ dependencies:
     sdk: flutter
   maplibre_ivi:
     path: ../plugin
+  maplibre_ivi_vehicle:
+    path: ../vehicle
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/routes/

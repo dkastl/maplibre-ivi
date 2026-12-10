@@ -1,0 +1,14 @@
+name: maplibre_ivi_vehicle
+description: >-
+  Vehicle signals for the maplibre_ivi demos: a simulated drive along a route,
+  and a KUKSA.val databroker client (VSS signals) to publish and read them.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.8.0
+
+dependencies:
+  fixnum: ^1.1.0
+  grpc: ^5.0.0
+  protobuf: ^6.1.0

@@ -11,7 +11,10 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:maplibre_ivi/maplibre_ivi.dart';
 
+import 'package:maplibre_ivi_vehicle/maplibre_ivi_vehicle.dart';
+
 import 'cluster.dart';
+import 'drive.dart';
 
 const String _style = String.fromEnvironment(
   'STYLE_URL',
@@ -69,9 +72,54 @@ class _MapPageState extends State<MapPage> {
 
   final List<Timer> _selfTest = <Timer>[];
 
+  /// Following the vehicle (simulated drive or KUKSA signals).
+  VehicleSignals? _signals;
+  StreamSubscription<VehicleState>? _drive;
+  final Stopwatch _sinceCamera = Stopwatch()..start();
+
+  bool get _driving => _drive != null;
+
+  Future<void> _toggleDrive() async {
+    if (_driving) {
+      _stopDrive();
+      return;
+    }
+    final VehicleSignals signals = await openVehicleSignals();
+    if (!mounted) {
+      await signals.close();
+      return;
+    }
+    setState(() {
+      _signals = signals;
+      _drive = signals.states.listen((VehicleState s) {
+        if (_sinceCamera.elapsedMilliseconds < 100) return;
+        _sinceCamera.reset();
+        _controller.easeTo(followCamera(s), const Duration(milliseconds: 150));
+      });
+    });
+  }
+
+  void _stopDrive() {
+    _drive?.cancel();
+    _signals?.close();
+    if (mounted) {
+      setState(() {
+        _drive = null;
+        _signals = null;
+      });
+    }
+  }
+
+  void _jumpTo(MapCamera camera) {
+    _stopDrive();
+    _controller.jumpTo(camera);
+  }
+
   @override
   void initState() {
     super.initState();
+    // MAPLIBRE_IVI_DRIVE=1 starts driving at once (headless checks).
+    if (Platform.environment['MAPLIBRE_IVI_DRIVE'] == '1') _toggleDrive();
     // MAPLIBRE_IVI_SELFTEST=1 runs split, unsplit, remove and add again on a
     // timer, for headless checks with screenshots.
     if (Platform.environment['MAPLIBRE_IVI_SELFTEST'] == '1') {
@@ -90,6 +138,8 @@ class _MapPageState extends State<MapPage> {
     for (final Timer t in _selfTest) {
       t.cancel();
     }
+    _drive?.cancel();
+    _signals?.close();
     super.dispose();
   }
 
@@ -111,6 +161,8 @@ class _MapPageState extends State<MapPage> {
                         )
                       : const Center(child: Text('Map removed')),
                 ),
+                if (_driving && _showMap)
+                  const IgnorePointer(child: Center(child: VehicleMarker())),
                 Positioned(
                   left: 12,
                   top: 12,
@@ -127,9 +179,15 @@ class _MapPageState extends State<MapPage> {
                             for (final (String name, MapCamera camera)
                                 in _places)
                               FilledButton.tonal(
-                                onPressed: () => _controller.jumpTo(camera),
+                                onPressed: () => _jumpTo(camera),
                                 child: Text(name),
                               ),
+                            IconButton(
+                              tooltip: _driving ? 'Stop driving' : 'Drive',
+                              isSelected: _driving,
+                              onPressed: _toggleDrive,
+                              icon: const Icon(Icons.directions_car),
+                            ),
                             IconButton(
                               tooltip: 'Turn left',
                               onPressed: () => _controller.bearingBy(-15),

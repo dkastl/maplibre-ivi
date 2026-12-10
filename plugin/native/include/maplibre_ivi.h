@@ -52,6 +52,14 @@ MLIVI_EXPORT void mlivi_map_set_style_url(MlIviMap* map, const char* url);
 MLIVI_EXPORT void mlivi_map_jump_to(MlIviMap* map, double latitude,
                                     double longitude, double zoom,
                                     double bearing, double pitch);
+/* Moves the camera there over duration_ms at a constant speed, from wherever
+ * it is now (interrupting a move in progress), turning the shorter way. For
+ * following a vehicle whose position arrives a few times a second. Added
+ * after the first version: check for the symbol. */
+MLIVI_EXPORT void mlivi_map_ease_to(MlIviMap* map, double latitude,
+                                    double longitude, double zoom,
+                                    double bearing, double pitch,
+                                    uint32_t duration_ms);
 /* Gestures, in logical pixels of the map view. */
 MLIVI_EXPORT void mlivi_map_move_by(MlIviMap* map, double dx, double dy);
 MLIVI_EXPORT void mlivi_map_scale_by(MlIviMap* map, double scale, double x,

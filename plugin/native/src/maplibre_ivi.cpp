@@ -28,6 +28,7 @@
 #include <mln/util/client_options.hpp>
 #include <mln/util/run_loop.hpp>
 #include <mln/util/timer.hpp>
+#include <mln/util/unitbezier.hpp>
 
 #include <array>
 #include <cstdio>
@@ -741,6 +742,25 @@ MLIVI_EXPORT void mlivi_map_jump_to(MlIviMap* m, double latitude,
                        .withZoom(zoom)
                        .withBearing(bearing)
                        .withPitch(pitch));
+  });
+}
+
+MLIVI_EXPORT void mlivi_map_ease_to(MlIviMap* m, double latitude,
+                                    double longitude, double zoom,
+                                    double bearing, double pitch,
+                                    uint32_t duration_ms) {
+  if (m == nullptr) return;
+  m->Post([=] {
+    mln::AnimationOptions animation{
+        std::chrono::duration_cast<mln::Duration>(
+            std::chrono::milliseconds(duration_ms))};
+    animation.easing.emplace(0, 0, 1, 1);  // linear
+    m->map->easeTo(mln::CameraOptions()
+                       .withCenter(mln::LatLng{latitude, longitude})
+                       .withZoom(zoom)
+                       .withBearing(bearing)
+                       .withPitch(pitch),
+                   animation);
   });
 }
 

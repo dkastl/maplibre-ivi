@@ -3,7 +3,8 @@
 // also scales the map image). Black background, so on an LCD the edges of
 // the panel disappear into the dashboard.
 //
-// Speed and engine speed are simulated until vehicle signals come in (#10).
+// Speed, engine speed and position come from the vehicle signals (drive.dart):
+// a KUKSA.val databroker, or a simulated drive inside the app.
 //
 // Copyright (c) 2026, the maplibre-ivi contributors. BSD-2-Clause.
 
@@ -13,6 +14,9 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:maplibre_ivi/maplibre_ivi.dart';
+import 'package:maplibre_ivi_vehicle/maplibre_ivi_vehicle.dart';
+
+import 'drive.dart';
 
 const String _clusterStyle = String.fromEnvironment(
   'CLUSTER_STYLE_URL',
@@ -61,8 +65,9 @@ class ClusterPage extends StatefulWidget {
 
 class _ClusterPageState extends State<ClusterPage> {
   final MapLibreMapController _controller = MapLibreMapController();
-  late final Timer _timer;
-  final Stopwatch _clock = Stopwatch()..start();
+  VehicleSignals? _signals;
+  StreamSubscription<VehicleState>? _sub;
+  final Stopwatch _sinceCamera = Stopwatch()..start();
 
   // Notifiers instead of setState: only the gauges repaint, the map and the
   // rest of the tree are not rebuilt.
@@ -72,18 +77,31 @@ class _ClusterPageState extends State<ClusterPage> {
   @override
   void initState() {
     super.initState();
-    // A calm simulated city drive: speed swings between 15 and 55 km/h.
-    _timer = Timer.periodic(const Duration(milliseconds: 40), (_) {
-      final double t = _clock.elapsedMilliseconds / 1000;
-      final double speed = 35 + 20 * math.sin(t / 8);
-      _speed.value = speed;
-      _rpm.value = speed < 1 ? 800 : 1100 + (speed % 20) * 110;
+    openVehicleSignals().then((VehicleSignals signals) {
+      if (!mounted) {
+        signals.close();
+        return;
+      }
+      _signals = signals;
+      _sub = signals.states.listen(_onState);
     });
+  }
+
+  void _onState(VehicleState s) {
+    _speed.value = s.speed;
+    _rpm.value = s.engineSpeed;
+    // The camera at most ten times a second; each move takes a little longer
+    // than the gap, so MapLibre glides from one to the next.
+    if (_sinceCamera.elapsedMilliseconds >= 100) {
+      _sinceCamera.reset();
+      _controller.easeTo(followCamera(s), const Duration(milliseconds: 150));
+    }
   }
 
   @override
   void dispose() {
-    _timer.cancel();
+    _sub?.cancel();
+    _signals?.close();
     _speed.dispose();
     _rpm.dispose();
     super.dispose();
@@ -127,7 +145,7 @@ class _ClusterPageState extends State<ClusterPage> {
                   controller: _controller,
                 ),
                 const IgnorePointer(child: _EdgeFade()),
-                const Center(child: _VehicleMarker()),
+                const Center(child: VehicleMarker()),
               ],
             ),
           ),
@@ -193,40 +211,6 @@ class _EdgeFade extends StatelessWidget {
       ),
     );
   }
-}
-
-/// The own vehicle: an arrow in the middle of the map.
-class _VehicleMarker extends StatelessWidget {
-  const _VehicleMarker();
-
-  @override
-  Widget build(BuildContext context) {
-    return CustomPaint(size: const Size(44, 44), painter: _ArrowPainter());
-  }
-}
-
-class _ArrowPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final Path arrow = Path()
-      ..moveTo(size.width / 2, 0)
-      ..lineTo(size.width, size.height)
-      ..lineTo(size.width / 2, size.height * 0.72)
-      ..lineTo(0, size.height)
-      ..close();
-    canvas.drawShadow(arrow, Colors.black, 6, false);
-    canvas.drawPath(arrow, Paint()..color = _route);
-    canvas.drawPath(
-      arrow,
-      Paint()
-        ..color = Colors.white
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 3,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
 /// A round gauge: the scale is painted once, the needle on each change.

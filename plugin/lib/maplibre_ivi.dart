@@ -58,6 +58,28 @@ class MapLibreMapController {
     if (isReady) Bindings.instance.pitchBy(_map, degrees);
   }
 
+  /// Moves the camera to [camera] over [duration] at a constant speed,
+  /// turning the shorter way. Call it with each new vehicle position to
+  /// follow the vehicle smoothly.
+  void easeTo(MapCamera camera, Duration duration) {
+    if (!isReady) return;
+    final Bindings b = Bindings.instance;
+    final ease = b.easeTo;
+    if (ease == null) {
+      jumpTo(camera);
+      return;
+    }
+    ease(
+      _map,
+      camera.latitude,
+      camera.longitude,
+      camera.zoom,
+      camera.bearing,
+      camera.pitch,
+      duration.inMilliseconds,
+    );
+  }
+
   /// Turns the view by [degrees] (positive turns it to the right, like a
   /// higher compass heading).
   void bearingBy(double degrees) {
