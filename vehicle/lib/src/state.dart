@@ -10,6 +10,10 @@ abstract final class VssPath {
       'Vehicle.Powertrain.CombustionEngine.Speed'; // rpm, float
   static const String gear =
       'Vehicle.Powertrain.Transmission.CurrentGear'; // int8
+  static const String indicatorLeft =
+      'Vehicle.Body.Lights.DirectionIndicator.Left.IsSignaling'; // boolean
+  static const String indicatorRight =
+      'Vehicle.Body.Lights.DirectionIndicator.Right.IsSignaling';
 
   static const List<String> all = <String>[
     speed,
@@ -18,6 +22,8 @@ abstract final class VssPath {
     heading,
     engineSpeed,
     gear,
+    indicatorLeft,
+    indicatorRight,
   ];
 }
 
@@ -30,6 +36,8 @@ class VehicleState {
     required this.speed,
     required this.engineSpeed,
     required this.gear,
+    this.indicatorLeft = false,
+    this.indicatorRight = false,
   });
 
   final double latitude;
@@ -47,6 +55,11 @@ class VehicleState {
   /// 0 when standing, else the gear in use.
   final int gear;
 
+  /// The turn signal is on (blinking) on that side. The flashing itself is
+  /// up to the display.
+  final bool indicatorLeft;
+  final bool indicatorRight;
+
   VehicleState copyWith({
     double? latitude,
     double? longitude,
@@ -54,6 +67,8 @@ class VehicleState {
     double? speed,
     double? engineSpeed,
     int? gear,
+    bool? indicatorLeft,
+    bool? indicatorRight,
   }) {
     return VehicleState(
       latitude: latitude ?? this.latitude,
@@ -62,6 +77,8 @@ class VehicleState {
       speed: speed ?? this.speed,
       engineSpeed: engineSpeed ?? this.engineSpeed,
       gear: gear ?? this.gear,
+      indicatorLeft: indicatorLeft ?? this.indicatorLeft,
+      indicatorRight: indicatorRight ?? this.indicatorRight,
     );
   }
 
@@ -70,7 +87,7 @@ class VehicleState {
       'VehicleState(${latitude.toStringAsFixed(6)}, '
       '${longitude.toStringAsFixed(6)}, ${heading.toStringAsFixed(1)}°, '
       '${speed.toStringAsFixed(1)} km/h, ${engineSpeed.round()} rpm, '
-      'gear $gear)';
+      'gear $gear${indicatorLeft ? ', ◀' : ''}${indicatorRight ? ', ▶' : ''})';
 }
 
 /// Where the vehicle state comes from: a simulation or a databroker.

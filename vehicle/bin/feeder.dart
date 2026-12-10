@@ -8,6 +8,7 @@
 
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:maplibre_ivi_vehicle/maplibre_ivi_vehicle.dart';
 
@@ -53,9 +54,11 @@ Future<void> main(List<String> args) async {
     busy = true;
     try {
       await publisher.publish(s);
-      if (++sent % (rate * 10).round() == 0) stdout.writeln(s);
+      if (++sent % math.max(1, (rate * 10).round()) == 0) stdout.writeln(s);
     } catch (e) {
-      if (++failed % (rate * 5).round() == 1) stderr.writeln('publish: $e');
+      if (++failed % math.max(1, (rate * 5).round()) == 1) {
+        stderr.writeln('publish: $e');
+      }
     } finally {
       busy = false;
     }
@@ -68,6 +71,7 @@ Future<void> main(List<String> args) async {
   await sub.cancel();
   await drive.close();
   await publisher.close();
+  exit(0); // the other signal watch would keep the process alive
 }
 
 Never _usage() {

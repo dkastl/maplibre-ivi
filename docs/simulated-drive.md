@@ -27,6 +27,7 @@ works anywhere.
 | `Vehicle.Speed` | float, km/h | Speedometer, gear shown (P or D) |
 | `Vehicle.Powertrain.CombustionEngine.Speed` | float, rpm | Rev counter |
 | `Vehicle.Powertrain.Transmission.CurrentGear` | int8 | Published; not shown yet |
+| `Vehicle.Body.Lights.DirectionIndicator.Left.IsSignaling` / `.Right.IsSignaling` | boolean | Blinking arrows in the cluster |
 
 These are VSS 6.0 paths, as KUKSA Databroker 0.7.2 loads them by default.
 
@@ -40,16 +41,34 @@ contributors, ODbL).
 
 The simulation (`vehicle/lib/src/route_drive.dart`) computes a speed profile
 along the route: at most 45 km/h, slower in bends (at most 1.8 m/s² sideways),
-braking at 1.6 m/s² and speeding up at 1.2 m/s². It stops for 4 seconds at
-the start of each lap. A simple five-speed gearbox gives the engine speed.
+braking at 1.6 m/s² and speeding up at 1.2 m/s². It brakes to a stop at the
+end of each lap and waits 4 seconds before the next. The route must be a loop
+(end within 20 m of the start). A simple five-speed gearbox gives the engine speed.
 The car stays on the road because it only ever moves along the route line.
+Its heading is the direction of the road over 40 m around it, so small kinks
+in the route line don't swing the heading-up map.
+
+The turn signals come on 40 m before each turn (the road turning more than
+45° within 40 m: crossings and corners, not gentle bends) and go off when the
+turn is done: 4 left and 6 right turns per lap.
 
 ## The camera
 
-The map follows the car heading-up, tilted 58° at zoom 17.2. Signals arrive
-about ten times a second; each one starts a short linear camera move
-(`MapLibreMapController.easeTo`, 150 ms), so MapLibre glides from one
-position to the next instead of jumping.
+The map follows the car heading-up, tilted 58° at zoom 17.2. The feeder
+publishes ten times a second, one `PublishValue` per signal; the app waits
+15 ms after the first change so the signals of one update arrive together.
+Each new position starts a linear camera move (`MapLibreMapController.easeTo`)
+that lasts as long as the gap since the previous one, so the camera arrives
+just as the next position comes in and moves without stops.
+
+## The map style while driving
+
+While driving, the demo loads a calmer version of its style (`drivingStyle`
+in `example/lib/drive.dart`): of the labels only the names of larger roads
+stay (no shops, places, house numbers, shields, one-way arrows or footpath
+names), and 3D buildings are added if the style has none (the cluster's dark
+"fiord" style has none). The changed style is written to a temporary file
+and loaded from there.
 
 ## Running it
 

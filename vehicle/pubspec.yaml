@@ -12,3 +12,6 @@ dependencies:
   fixnum: ^1.1.0
   grpc: ^5.0.0
   protobuf: ^6.1.0
+
+dev_dependencies:
+  test: ^1.25.0

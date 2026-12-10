@@ -75,28 +75,41 @@ class _MapPageState extends State<MapPage> {
   /// Following the vehicle (simulated drive or KUKSA signals).
   VehicleSignals? _signals;
   StreamSubscription<VehicleState>? _drive;
-  final Stopwatch _sinceCamera = Stopwatch()..start();
+  late CameraFollower _camera = CameraFollower(_controller);
+
+  /// The map style; a calmer driving version while driving.
+  String _mapStyle = _style;
 
   bool get _driving => _drive != null;
+  bool _opening = false;
 
   Future<void> _toggleDrive() async {
+    if (_opening) return; // a press while the source is still opening
     if (_driving) {
       _stopDrive();
       return;
     }
-    final VehicleSignals signals = await openVehicleSignals();
-    if (!mounted) {
+    _opening = true;
+    final VehicleSignals signals;
+    try {
+      signals = await openVehicleSignals();
+    } catch (e) {
+      debugPrint('cannot start the drive: $e');
+      return;
+    } finally {
+      _opening = false;
+    }
+    if (!mounted || _driving) {
       await signals.close();
       return;
     }
     setState(() {
       _signals = signals;
-      _drive = signals.states.listen((VehicleState s) {
-        if (_sinceCamera.elapsedMilliseconds < 100) return;
-        _sinceCamera.reset();
-        _controller.easeTo(followCamera(s), const Duration(milliseconds: 150));
-      });
+      _camera = CameraFollower(_controller);
+      _drive = signals.states.listen(_camera.update);
     });
+    final String style = await drivingStyle(_style);
+    if (mounted && _driving) setState(() => _mapStyle = style);
   }
 
   void _stopDrive() {
@@ -106,6 +119,7 @@ class _MapPageState extends State<MapPage> {
       setState(() {
         _drive = null;
         _signals = null;
+        _mapStyle = _style;
       });
     }
   }
@@ -155,7 +169,7 @@ class _MapPageState extends State<MapPage> {
                 Positioned.fill(
                   child: _showMap
                       ? MapLibreMap(
-                          styleUrl: _style,
+                          styleUrl: _mapStyle,
                           initialCamera: _places.first.$2,
                           controller: _controller,
                         )

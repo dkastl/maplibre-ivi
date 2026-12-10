@@ -67,7 +67,10 @@ class _ClusterPageState extends State<ClusterPage> {
   final MapLibreMapController _controller = MapLibreMapController();
   VehicleSignals? _signals;
   StreamSubscription<VehicleState>? _sub;
-  final Stopwatch _sinceCamera = Stopwatch()..start();
+  late final CameraFollower _camera = CameraFollower(_controller);
+  final ValueNotifier<bool> _left = ValueNotifier<bool>(false);
+  final ValueNotifier<bool> _right = ValueNotifier<bool>(false);
+  String? _style; // the driving version of the cluster style, once loaded
 
   // Notifiers instead of setState: only the gauges repaint, the map and the
   // rest of the tree are not rebuilt.
@@ -77,25 +80,28 @@ class _ClusterPageState extends State<ClusterPage> {
   @override
   void initState() {
     super.initState();
-    openVehicleSignals().then((VehicleSignals signals) {
-      if (!mounted) {
-        signals.close();
-        return;
-      }
-      _signals = signals;
-      _sub = signals.states.listen(_onState);
+    drivingStyle(_clusterStyle).then((String url) {
+      if (mounted) setState(() => _style = url);
     });
+    openVehicleSignals().then(
+      (VehicleSignals signals) {
+        if (!mounted) {
+          signals.close();
+          return;
+        }
+        _signals = signals;
+        _sub = signals.states.listen(_onState);
+      },
+      onError: (Object e) => debugPrint('no vehicle signals: $e'),
+    );
   }
 
   void _onState(VehicleState s) {
     _speed.value = s.speed;
     _rpm.value = s.engineSpeed;
-    // The camera at most ten times a second; each move takes a little longer
-    // than the gap, so MapLibre glides from one to the next.
-    if (_sinceCamera.elapsedMilliseconds >= 100) {
-      _sinceCamera.reset();
-      _controller.easeTo(followCamera(s), const Duration(milliseconds: 150));
-    }
+    _left.value = s.indicatorLeft;
+    _right.value = s.indicatorRight;
+    _camera.update(s);
   }
 
   @override
@@ -104,6 +110,8 @@ class _ClusterPageState extends State<ClusterPage> {
     _signals?.close();
     _speed.dispose();
     _rpm.dispose();
+    _left.dispose();
+    _right.dispose();
     super.dispose();
   }
 
@@ -139,11 +147,12 @@ class _ClusterPageState extends State<ClusterPage> {
             child: Stack(
               fit: StackFit.expand,
               children: <Widget>[
-                MapLibreMap(
-                  styleUrl: _clusterStyle,
-                  initialCamera: _clusterCamera,
-                  controller: _controller,
-                ),
+                if (_style != null)
+                  MapLibreMap(
+                    styleUrl: _style!,
+                    initialCamera: _clusterCamera,
+                    controller: _controller,
+                  ),
                 const IgnorePointer(child: _EdgeFade()),
                 const Center(child: VehicleMarker()),
               ],
@@ -184,6 +193,16 @@ class _ClusterPageState extends State<ClusterPage> {
           ),
         ),
         const Positioned(left: 620, right: 620, top: 40, child: _TopBar()),
+        Positioned(
+          left: 540,
+          top: 24,
+          child: TurnSignal(on: _left, right: false),
+        ),
+        Positioned(
+          right: 540,
+          top: 24,
+          child: TurnSignal(on: _right, right: true),
+        ),
         const Positioned(
           left: 620,
           right: 620,
