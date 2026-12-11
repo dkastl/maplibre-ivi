@@ -6,7 +6,7 @@
 //       [--address 127.0.0.1:55555]
 //   dart run maplibre_ivi_vehicle:route --clear [--address 127.0.0.1:55555]
 //
-// The databroker must load the overlay vss/route-overlay.json.
+// The databroker must load the overlay vss/overlay.json.
 //
 // Copyright (c) 2026, the maplibre-ivi contributors. BSD-2-Clause.
 
@@ -65,7 +65,7 @@ Future<void> main(List<String> args) async {
     stderr.writeln(
       e is GrpcError && e.code == StatusCode.unavailable
           ? 'Is a databroker running at $address?'
-          : 'Does the databroker load the overlay vss/route-overlay.json?',
+          : 'Does the databroker load the overlay vss/overlay.json?',
     );
     await publisher.close();
     exit(69);

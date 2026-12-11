@@ -19,9 +19,22 @@ abstract final class VssPath {
       'Vehicle.Body.Lights.DirectionIndicator.Left.IsSignaling'; // boolean
   static const String indicatorRight =
       'Vehicle.Body.Lights.DirectionIndicator.Right.IsSignaling';
+  static const String hazard =
+      'Vehicle.Body.Lights.Hazard.IsSignaling'; // boolean
+
+  /// The passenger doors of a bus in left-hand traffic: on the left, which
+  /// is the passenger side; front and middle door.
+  static const String doorFront =
+      'Vehicle.Cabin.Door.Row1.PassengerSide.IsOpen'; // boolean
+  static const String doorRear = 'Vehicle.Cabin.Door.Row2.PassengerSide.IsOpen';
+
+  /// A passenger has pressed the stop button (boolean): not in COVESA VSS,
+  /// an overlay of this repository like [route]. Not in [all]: read on its
+  /// own, so a databroker without the overlay still gives everything else.
+  static const String stopRequest = 'Vehicle.Cabin.StopRequest.IsRequested';
 
   /// The route the vehicle follows, as GeoJSON text (string): not in COVESA
-  /// VSS but an overlay of this repository, `vss/route-overlay.json`, which
+  /// VSS but an overlay of this repository, `vss/overlay.json`, which
   /// the databroker must load. Not in [all]: it is read on its own.
   static const String route =
       'Vehicle.Cabin.Infotainment.Navigation.Route.GeoJSON';
@@ -35,6 +48,9 @@ abstract final class VssPath {
     gear,
     indicatorLeft,
     indicatorRight,
+    hazard,
+    doorFront,
+    doorRear,
     traveledDistance,
     range,
     airTemperature,
@@ -52,6 +68,10 @@ class VehicleState {
     required this.gear,
     this.indicatorLeft = false,
     this.indicatorRight = false,
+    this.hazard = false,
+    this.doorFrontOpen = false,
+    this.doorRearOpen = false,
+    this.stopRequested = false,
     this.traveledDistance,
     this.range,
     this.airTemperature,
@@ -77,6 +97,17 @@ class VehicleState {
   final bool indicatorLeft;
   final bool indicatorRight;
 
+  /// The hazard lights are on: both sides blink together.
+  final bool hazard;
+
+  /// The passenger doors, front and middle.
+  final bool doorFrontOpen;
+  final bool doorRearOpen;
+  bool get doorsOpen => doorFrontOpen || doorRearOpen;
+
+  /// A passenger wants to get off at the next stop.
+  final bool stopRequested;
+
   /// Odometer, km. Null when the source doesn't report it.
   final double? traveledDistance;
 
@@ -95,6 +126,10 @@ class VehicleState {
     int? gear,
     bool? indicatorLeft,
     bool? indicatorRight,
+    bool? hazard,
+    bool? doorFrontOpen,
+    bool? doorRearOpen,
+    bool? stopRequested,
     double? traveledDistance,
     double? range,
     double? airTemperature,
@@ -108,6 +143,10 @@ class VehicleState {
       gear: gear ?? this.gear,
       indicatorLeft: indicatorLeft ?? this.indicatorLeft,
       indicatorRight: indicatorRight ?? this.indicatorRight,
+      hazard: hazard ?? this.hazard,
+      doorFrontOpen: doorFrontOpen ?? this.doorFrontOpen,
+      doorRearOpen: doorRearOpen ?? this.doorRearOpen,
+      stopRequested: stopRequested ?? this.stopRequested,
       traveledDistance: traveledDistance ?? this.traveledDistance,
       range: range ?? this.range,
       airTemperature: airTemperature ?? this.airTemperature,
@@ -119,7 +158,9 @@ class VehicleState {
       'VehicleState(${latitude.toStringAsFixed(6)}, '
       '${longitude.toStringAsFixed(6)}, ${heading.toStringAsFixed(1)}°, '
       '${speed.toStringAsFixed(1)} km/h, ${engineSpeed.round()} rpm, '
-      'gear $gear${indicatorLeft ? ', ◀' : ''}${indicatorRight ? ', ▶' : ''})';
+      'gear $gear${indicatorLeft ? ', ◀' : ''}${indicatorRight ? ', ▶' : ''}'
+      '${hazard ? ', hazard' : ''}${doorsOpen ? ', doors open' : ''}'
+      '${stopRequested ? ', stop requested' : ''})';
 }
 
 /// Where the vehicle state comes from: a simulation or a databroker.

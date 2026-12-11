@@ -72,6 +72,10 @@ class _ClusterPageState extends State<ClusterPage> {
   final ValueNotifier<RouteProgress?> _progress = ValueNotifier<RouteProgress?>(
     null,
   );
+  final ValueNotifier<StopStatus> _stopStatus = ValueNotifier<StopStatus>(
+    const StopStatus(),
+  );
+  int? _doorsOpenedAt; // the stop where the doors opened, while there
   String? _style; // the themed driving style, once loaded
   MapTheme _theme = MapTheme.fromEnvironment(MapTheme.night);
 
@@ -167,8 +171,9 @@ class _ClusterPageState extends State<ClusterPage> {
   void _onState(VehicleState s) {
     _speed.value = s.speed;
     _rpm.value = s.engineSpeed;
-    _left.value = s.indicatorLeft;
-    _right.value = s.indicatorRight;
+    // Hazard lights: both arrows, blinking together.
+    _left.value = s.indicatorLeft || s.hazard;
+    _right.value = s.indicatorRight || s.hazard;
     if (s.range != null) _range.value = s.range!.round();
     if (s.traveledDistance != null) {
       // Start the trip at the first value, and again if the odometer goes
@@ -183,7 +188,22 @@ class _ClusterPageState extends State<ClusterPage> {
       _temperature.value = s.airTemperature!.round();
     final RouteProgress? p = _guide?.update(s);
     if (!GuidancePanel.sameShown(_progress.value, p)) _progress.value = p;
-    _routeView?.update(p);
+    final bool atStop = p != null && p.atStop;
+    if (!atStop) {
+      _doorsOpenedAt = null;
+    } else if (s.doorsOpen) {
+      _doorsOpenedAt = p.nextStopIndex;
+    }
+    _stopStatus.value = StopStatus(
+      requested: s.stopRequested,
+      doorsOpen: s.doorsOpen,
+      doorsClosedAgain:
+          atStop &&
+          _doorsOpenedAt == p.nextStopIndex &&
+          !s.doorsOpen &&
+          !s.stopRequested,
+    );
+    _routeView?.update(p, requested: s.stopRequested);
     // Close in before a turn of the route, like for a turn signal.
     _camera.turnAhead =
         p != null &&
@@ -209,6 +229,7 @@ class _ClusterPageState extends State<ClusterPage> {
       _trip,
       _temperature,
       _progress,
+      _stopStatus,
     ]) {
       n.dispose();
     }
@@ -293,7 +314,9 @@ class _ClusterPageState extends State<ClusterPage> {
           left: 0,
           right: 0,
           top: 92,
-          child: Center(child: GuidancePanel(progress: _progress)),
+          child: Center(
+            child: GuidancePanel(progress: _progress, stop: _stopStatus),
+          ),
         ),
         Positioned(
           left: 520,

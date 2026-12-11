@@ -224,4 +224,33 @@ void main() {
     expect(seen.last, (35.15, 139.0));
     expect(seen.where(((double, double) p) => p.$2 != 139.0), isEmpty);
   });
+  test('doors, hazard and stop request', () {
+    final List<VehicleState> seen = <VehicleState>[];
+    fakeAsync((FakeAsync async) {
+      final StreamController<SubscribeResponse> responses =
+          StreamController<SubscribeResponse>();
+      KuksaVehicleSignals.fromResponses(
+        responses.stream,
+      ).states.listen(seen.add);
+      void send((SubscribeResponse, int) m) {
+        responses.add(m.$1);
+        async.elapse(const Duration(milliseconds: 100));
+      }
+
+      send(_lat(35.68, 1000));
+      send(_lon(139.76, 1000));
+      send(_msg(VssPath.stopRequest, Value(bool_12: true), 1100));
+      send(_msg(VssPath.hazard, Value(bool_12: true), 1200));
+      send(_msg(VssPath.doorRear, Value(bool_12: true), 1300));
+      send(_msg(VssPath.stopRequest, Value(bool_12: false), 1300));
+      send(_msg(VssPath.doorRear, Value(bool_12: false), 1400));
+    });
+    final VehicleState doorsOpen = seen.firstWhere(
+      (VehicleState s) => s.doorsOpen,
+    );
+    expect(doorsOpen.hazard, isTrue);
+    expect(doorsOpen.doorRearOpen && !doorsOpen.doorFrontOpen, isTrue);
+    expect(seen.any((VehicleState s) => s.stopRequested), isTrue);
+    expect(seen.last.doorsOpen || seen.last.stopRequested, isFalse);
+  });
 }

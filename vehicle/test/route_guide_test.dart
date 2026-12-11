@@ -39,7 +39,7 @@ void main() {
   });
 
   test('a lap: on the route, stopping at each stop, turns ahead', () {
-    final RouteDrive drive = RouteDrive(route);
+    final RouteDrive drive = RouteDrive(route, waitingChance: 1);
     final RouteGuide guide = RouteGuide(route);
     expect(guide.turns.length, 10, reason: '4 left and 6 right turns');
 

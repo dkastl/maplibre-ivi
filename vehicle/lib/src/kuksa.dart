@@ -74,6 +74,10 @@ class KuksaVehicleSignals implements VehicleSignals {
       StreamController<VehicleState>.broadcast();
   ClientChannel? _ch;
   StreamSubscription<SubscribeResponse>? _sub;
+  // The overlay signals, subscribed apart: a databroker without the
+  // overlay refuses them, and everything else must still come.
+  StreamSubscription<SubscribeResponse>? _overlaySub;
+  bool _overlayMissingLogged = false;
   Timer? _retry;
   bool _closed = false;
   bool _started = false;
@@ -138,11 +142,31 @@ class KuksaVehicleSignals implements VehicleSignals {
           onDone: _reconnect,
           cancelOnError: true,
         );
+    _overlaySub = client
+        .subscribe(SubscribeRequest(signalPaths: <String>[VssPath.stopRequest]))
+        .listen(
+          _onResponse,
+          onError: (Object e) {
+            // Tried again with the next reconnect; until then no requests.
+            // A databroker that is down is the main subscription's to log.
+            if (e is GrpcError && e.code == StatusCode.unavailable) return;
+            if (!_overlayMissingLogged) {
+              _overlayMissingLogged = true;
+              stderr.writeln(
+                '[kuksa] no stop request signal (${_errorKind(e)}): does '
+                'the databroker load the overlay vss/overlay.json?',
+              );
+            }
+          },
+          cancelOnError: true,
+        );
   }
 
   void _reconnect() {
     if (_closed) return;
     _sub = null;
+    unawaited(_overlaySub?.cancel());
+    _overlaySub = null;
     unawaited(_ch?.shutdown());
     _ch = null;
     _retry?.cancel();
@@ -178,6 +202,14 @@ class KuksaVehicleSignals implements VehicleSignals {
           s = s.copyWith(indicatorLeft: v.bool_12);
         case VssPath.indicatorRight when v.hasBool_12():
           s = s.copyWith(indicatorRight: v.bool_12);
+        case VssPath.hazard when v.hasBool_12():
+          s = s.copyWith(hazard: v.bool_12);
+        case VssPath.doorFront when v.hasBool_12():
+          s = s.copyWith(doorFrontOpen: v.bool_12);
+        case VssPath.doorRear when v.hasBool_12():
+          s = s.copyWith(doorRearOpen: v.bool_12);
+        case VssPath.stopRequest when v.hasBool_12():
+          s = s.copyWith(stopRequested: v.bool_12);
         case VssPath.traveledDistance when v.hasUint32():
           s = s.copyWith(traveledDistance: v.uint32 / 1000);
         case VssPath.range when v.hasUint32():
@@ -319,6 +351,7 @@ class KuksaVehicleSignals implements VehicleSignals {
     _emit?.cancel();
     _lone?.cancel();
     await _sub?.cancel();
+    await _overlaySub?.cancel();
     await _ch?.shutdown();
     await _controller.close();
   }
@@ -387,6 +420,9 @@ class KuksaPublisher {
       (VssPath.gear, Value(int32: s.gear)),
       (VssPath.indicatorLeft, Value(bool_12: s.indicatorLeft)),
       (VssPath.indicatorRight, Value(bool_12: s.indicatorRight)),
+      (VssPath.hazard, Value(bool_12: s.hazard)),
+      (VssPath.doorFront, Value(bool_12: s.doorFrontOpen)),
+      (VssPath.doorRear, Value(bool_12: s.doorRearOpen)),
       if (s.traveledDistance != null)
         (
           VssPath.traveledDistance,
@@ -415,9 +451,35 @@ class KuksaPublisher {
     // longitude of an update are in then has the rest of it too.
     bool isPosition((String, Value) e) =>
         e.$1 == VssPath.latitude || e.$1 == VssPath.longitude;
-    await send(values.where((e) => !isPosition(e)));
-    await send(values.where(isPosition));
+    // The stop request (overlay) only while the databroker has it, so a
+    // databroker without the overlay still gets the drive.
+    if (!_overlayMissing && s.stopRequested != _sentRequest) {
+      try {
+        await send(<(String, Value)>[
+          (VssPath.stopRequest, Value(bool_12: s.stopRequested)),
+        ]);
+        _sentRequest = s.stopRequested;
+      } on GrpcError catch (e) {
+        if (e.code != StatusCode.notFound) rethrow;
+        _overlayMissing = true;
+        stderr.writeln(
+          '[kuksa] the databroker has no stop request signal: load the '
+          'overlay vss/overlay.json to show requests',
+        );
+      }
+    }
+    try {
+      await send(values.where((e) => !isPosition(e)));
+      await send(values.where(isPosition));
+    } on GrpcError catch (e) {
+      // The databroker may restart and lose the request: send it again.
+      if (e.code == StatusCode.unavailable) _sentRequest = null;
+      rethrow;
+    }
   }
+
+  bool _overlayMissing = false;
+  bool? _sentRequest;
 
   /// Sets the route the vehicle follows ([VssPath.route]): GeoJSON text,
   /// or an empty string for none.

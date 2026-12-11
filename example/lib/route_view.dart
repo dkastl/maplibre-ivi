@@ -17,6 +17,7 @@ const String _stopsSource = 'route-stops';
 
 const String _routeColor = '#3d9bff'; // the vehicle arrow's blue
 const String _nextColor = '#f8b500'; // the next stop: warm yellow
+const String _requestColor = '#e8452c'; // requested: the stop lamp's red
 const String _laterColor = '#8d9bb3'; // the stops after it: quiet grey-blue
 
 /// Adds the route's sources (empty until [RouteView] fills them) and layers
@@ -85,7 +86,7 @@ void addRouteLayers(Map<String, dynamic> style, {List<dynamic>? font}) {
       'source': _stopsSource,
       'filter': part('area'),
       'paint': <String, dynamic>{
-        'fill-color': _nextColor,
+        'fill-color': <dynamic>['get', 'color'],
         'fill-opacity': 0.45,
       },
     },
@@ -158,12 +159,14 @@ class RouteView {
   double? _sentAlong;
   int? _sentStop;
   bool _sentName = false;
+  bool _sentRequested = false;
   int _sentGeneration = -1;
 
   /// Updates the map for [p]: the line when the vehicle has moved 20 m,
-  /// the stops when the next stop changes. Cheap to call for every
-  /// position.
-  void update(RouteProgress? p) {
+  /// the stops when the next stop changes. With [requested] (a passenger
+  /// pressed the stop button) the next stop is marked in the stop lamp's
+  /// red. Cheap to call for every position.
+  void update(RouteProgress? p, {bool requested = false}) {
     if (!controller.isReady) return;
     final bool newMap = controller.generation != _sentGeneration;
     final bool off = p == null || p.offRoute > RouteGuide.offRouteAfter;
@@ -178,10 +181,14 @@ class RouteView {
       _send(_aheadSource, _aheadData(along));
       _sentAlong = along;
     }
-    if (newMap || stop != _sentStop || name != _sentName) {
-      _send(_stopsSource, _stopsData(stop, name: name));
+    if (newMap ||
+        stop != _sentStop ||
+        name != _sentName ||
+        requested != _sentRequested) {
+      _send(_stopsSource, _stopsData(stop, name: name, requested: requested));
       _sentStop = stop;
       _sentName = name;
+      _sentRequested = requested;
     }
     _sentGeneration = controller.generation;
   }
@@ -212,7 +219,11 @@ class RouteView {
 
   /// The stops from [next] on round the loop, as far as [ahead] beyond it,
   /// the next one marked; the ones just passed are left out.
-  Map<String, dynamic> _stopsData(int? next, {required bool name}) {
+  Map<String, dynamic> _stopsData(
+    int? next, {
+    required bool name,
+    required bool requested,
+  }) {
     final List<Map<String, dynamic>> features = <Map<String, dynamic>>[];
     if (next == null) return _collection(features);
     final List<RouteStop> stops = route.stops;
@@ -220,7 +231,14 @@ class RouteView {
     for (int j = 0; j < stops.length; j++) {
       final RouteStop s = stops[(next + j) % stops.length];
       if (j > 0 && (s.along - from) % route.line.length > ahead) break;
-      features.addAll(_stopFeatures(s, isNext: j == 0, name: j == 0 && name));
+      features.addAll(
+        _stopFeatures(
+          s,
+          isNext: j == 0,
+          name: j == 0 && name,
+          requested: j == 0 && requested,
+        ),
+      );
     }
     return _collection(features);
   }
@@ -229,6 +247,7 @@ class RouteView {
     RouteStop s, {
     required bool isNext,
     required bool name,
+    required bool requested,
   }) {
     final RouteLine line = route.line;
     final double h = line.headingAt(s.along, 10);
@@ -259,7 +278,11 @@ class RouteView {
 
     // The next stop stands taller, so it is seen from farther away.
     final double k = isNext ? 1.5 : 1;
-    final String color = isNext ? _nextColor : _laterColor;
+    final String color = requested
+        ? _requestColor
+        : isNext
+        ? _nextColor
+        : _laterColor;
     final List<Map<String, dynamic>> out = <Map<String, dynamic>>[
       _feature(
         <String, dynamic>{
@@ -300,7 +323,7 @@ class RouteView {
       }
       out.add(
         _feature(
-          <String, dynamic>{'part': 'area'},
+          <String, dynamic>{'part': 'area', 'color': color},
           'Polygon',
           ring(<(double, double)>[...edge, ...kerb.reversed]),
         ),
@@ -336,16 +359,45 @@ class RouteView {
   };
 }
 
+/// What happens at the next stop: a passenger asked to get off, the doors
+/// are open, or they have closed again after opening there, so nothing
+/// holds the bus (it is the driver's call when to go).
+@immutable
+class StopStatus {
+  const StopStatus({
+    this.requested = false,
+    this.doorsOpen = false,
+    this.doorsClosedAgain = false,
+  });
+
+  final bool requested;
+  final bool doorsOpen;
+  final bool doorsClosedAgain;
+
+  @override
+  bool operator ==(Object other) =>
+      other is StopStatus &&
+      other.requested == requested &&
+      other.doorsOpen == doorsOpen &&
+      other.doorsClosedAgain == doorsClosedAgain;
+
+  @override
+  int get hashCode => Object.hash(requested, doorsOpen, doorsClosedAgain);
+}
+
 /// The next turn and the next stop, in two calm chips. Shows nothing off
-/// the route; the turn only within [turnWithin] metres.
+/// the route; the turn only within [turnWithin] metres. With [stop], the
+/// stop chip also shows a stop request and, at the stop, the doors.
 class GuidancePanel extends StatelessWidget {
   const GuidancePanel({
     super.key,
     required this.progress,
+    this.stop,
     this.turnWithin = 800,
   });
 
   final ValueListenable<RouteProgress?> progress;
+  final ValueListenable<StopStatus>? stop;
   final double turnWithin;
 
   /// Whether the panel would look the same for [a] and [b], so it need not
@@ -366,12 +418,14 @@ class GuidancePanel extends StatelessWidget {
   static const Color _text = Color(0xFFF2F4F8);
   static const Color _dim = Color(0xFF9AA3B2);
   static const Color _stop = Color(0xFFF8B500);
+  static const Color _request = Color(0xFFE8452C);
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<RouteProgress?>(
-      valueListenable: progress,
-      builder: (BuildContext context, RouteProgress? p, _) {
+    return ListenableBuilder(
+      listenable: Listenable.merge(<Listenable?>[progress, stop]),
+      builder: (BuildContext context, _) {
+        final RouteProgress? p = progress.value;
         if (p == null || p.offRoute > RouteGuide.offRouteAfter) {
           return const SizedBox.shrink();
         }
@@ -382,7 +436,8 @@ class GuidancePanel extends StatelessWidget {
               _turnChip(p.nextTurn!, p.toTurn!),
               const SizedBox(width: 16),
             ],
-            if (p.nextStop != null) _stopChip(p),
+            if (p.nextStop != null)
+              _stopChip(p, stop?.value ?? const StopStatus()),
           ],
         );
       },
@@ -418,8 +473,45 @@ class GuidancePanel extends StatelessWidget {
     ]);
   }
 
-  Widget _stopChip(RouteProgress p) {
+  /// Two short lines, Japanese above English, as the stop names.
+  static Widget _twoLines(String ja, String en, Color color) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: <Widget>[
+      Text(ja, style: TextStyle(color: color, fontSize: 26)),
+      Text(en, style: const TextStyle(color: _dim, fontSize: 16)),
+    ],
+  );
+
+  Widget _stopChip(RouteProgress p, StopStatus st) {
     final RouteStop s = p.nextStop!;
+    // At the stop the doors matter, not the distance: open, then closed
+    // again. Only a statement of the doors, never a prompt to go.
+    final Widget where = !p.atStop
+        ? Text(
+            _distance(p.toStop!),
+            style: const TextStyle(color: _text, fontSize: 30),
+          )
+        : st.doorsOpen
+        ? Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              const Icon(Icons.door_sliding, color: _text, size: 36),
+              const SizedBox(width: 10),
+              _twoLines('ドア開', 'Doors open', _text),
+            ],
+          )
+        : st.doorsClosedAgain
+        ? Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              // Neutral, not green: a statement, not "go".
+              const Icon(Icons.check_circle_outline, color: _dim, size: 34),
+              const SizedBox(width: 10),
+              _twoLines('ドア閉', 'Doors closed', _text),
+            ],
+          )
+        : const Text('here', style: TextStyle(color: _text, fontSize: 30));
     return _box(<Widget>[
       const Icon(Icons.directions_bus, color: _stop, size: 40),
       const SizedBox(width: 14),
@@ -433,10 +525,21 @@ class GuidancePanel extends StatelessWidget {
         ],
       ),
       const SizedBox(width: 18),
-      Text(
-        p.atStop ? 'here' : _distance(p.toStop!),
-        style: const TextStyle(color: _text, fontSize: 30),
-      ),
+      where,
+      // The stop button was pressed: like the lamp in the bus.
+      if (st.requested && !st.doorsOpen) ...<Widget>[
+        const SizedBox(width: 16),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: _request,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            child: _twoLines('止まります', 'Stopping', Colors.white),
+          ),
+        ),
+      ],
     ]);
   }
 

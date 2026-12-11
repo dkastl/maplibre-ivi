@@ -3,7 +3,7 @@
 # the demo with KUKSA_ADDRESS=127.0.0.1:55555 to follow it.
 #
 #   tools/drive-feeder.sh [--address host:port] [--rate hz] [--time-scale x]
-#                         [--force]
+#                         [--hazard-at-stops] [--force]
 #
 # It refuses to start (exit 75) while something else already writes the
 # vehicle position, also while standing; the check takes 2.5 s (--force
@@ -18,7 +18,7 @@
 #     --network container:maplibre-ivi-spike \
 #     -v "$PWD/vehicle/vss:/overlay:ro" \
 #     ghcr.io/eclipse-kuksa/kuksa-databroker:0.7.2 --insecure \
-#     --vss vss_release_6.0.json,/overlay/route-overlay.json
+#     --vss vss_release_6.0.json,/overlay/overlay.json
 #
 # Copyright (c) 2026, the maplibre-ivi contributors. BSD-2-Clause.
 set -euo pipefail
