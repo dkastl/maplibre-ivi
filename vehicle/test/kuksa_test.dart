@@ -253,4 +253,32 @@ void main() {
     expect(seen.any((VehicleState s) => s.stopRequested), isTrue);
     expect(seen.last.doorsOpen || seen.last.stopRequested, isFalse);
   });
+  test('electric drive signals', () {
+    final List<VehicleState> seen = <VehicleState>[];
+    fakeAsync((FakeAsync async) {
+      final StreamController<SubscribeResponse> responses =
+          StreamController<SubscribeResponse>();
+      KuksaVehicleSignals.fromResponses(
+        responses.stream,
+      ).states.listen(seen.add);
+      void send((SubscribeResponse, int) m) {
+        responses.add(m.$1);
+        async.elapse(const Duration(milliseconds: 100));
+      }
+
+      send(_lat(35.68, 1000));
+      send(_lon(139.76, 1000));
+      send(_msg(VssPath.batteryCharge, Value(float: 81.5), 1100));
+      send(_msg(VssPath.motorPower, Value(int32: -42), 1200));
+      send(_msg(VssPath.powertrainType, Value(string: 'ELECTRIC'), 1300));
+    });
+    final VehicleState chargeOnly = seen.firstWhere(
+      (VehicleState s) => s.batteryCharge != null,
+    );
+    expect(chargeOnly.powertrain, isNull);
+    expect(chargeOnly.isElectric, isTrue, reason: 'a battery says electric');
+    expect(seen.last.powertrain, Powertrain.electric);
+    expect(seen.last.motorPower, -42);
+    expect(seen.last.batteryCharge, closeTo(81.5, 0.01));
+  });
 }

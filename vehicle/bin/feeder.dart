@@ -3,7 +3,7 @@
 //
 //   dart run maplibre_ivi_vehicle:feeder --route route.geojson \
 //       [--address 127.0.0.1:55555] [--rate 10] [--time-scale 1]
-//       [--hazard-at-stops] [--force]
+//       [--hazard-at-stops] [--electric] [--force]
 //
 // It refuses to start (exit 75) while something else already writes the
 // vehicle position, also while standing (another feeder, a simulator or a
@@ -25,6 +25,7 @@ Future<void> main(List<String> args) async {
   double timeScale = 1;
   bool force = false;
   bool hazard = false;
+  bool electric = false;
   for (int i = 0; i < args.length; i++) {
     String next() => i + 1 < args.length ? args[++i] : _usage();
     switch (args[i]) {
@@ -40,6 +41,8 @@ Future<void> main(List<String> args) async {
         force = true;
       case '--hazard-at-stops':
         hazard = true;
+      case '--electric':
+        electric = true;
       default:
         _usage();
     }
@@ -55,6 +58,7 @@ Future<void> main(List<String> args) async {
     tick: Duration(microseconds: (1e6 / rate).round()),
     timeScale: timeScale,
     hazardAtStops: hazard,
+    electric: electric,
   );
   if (!force) {
     final bool? written = await kuksaPositionIsWritten(address);
@@ -107,7 +111,8 @@ Future<void> main(List<String> args) async {
 Never _usage() {
   stderr.writeln(
     'usage: feeder --route <file.geojson> [--address host:port] '
-    '[--rate hz] [--time-scale x] [--hazard-at-stops] [--force]',
+    '[--rate hz] [--time-scale x] [--hazard-at-stops] [--electric] '
+    '[--force]',
   );
   exit(64);
 }

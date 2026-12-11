@@ -189,6 +189,44 @@ void main() {
     }
   });
 
+  test('an electric bus: power, regeneration, battery', () {
+    final List<VehicleState> lap = _lap(
+      RouteDrive(route, electric: true),
+      lengthKm,
+    );
+    final VehicleState first = lap.first, last = lap.last;
+    expect(first.isElectric, isTrue);
+    expect(first.powertrain, Powertrain.electric);
+    double most = 0, least = 0;
+    for (final VehicleState s in lap) {
+      expect(s.gear, s.speed < 0.5 ? 0 : 1, reason: 'one gear');
+      expect(s.engineSpeed, 0);
+      most = s.motorPower! > most ? s.motorPower! : most;
+      least = s.motorPower! < least ? s.motorPower! : least;
+      if (s.speed == 0) expect(s.motorPower, 0);
+    }
+    // ignore: avoid_print
+    print(
+      'motor: ${least.round()} to ${most.round()} kW, battery '
+      '${first.batteryCharge!.toStringAsFixed(1)} -> '
+      '${last.batteryCharge!.toStringAsFixed(1)} %',
+    );
+    expect(most, inInclusiveRange(80, 250), reason: 'pulling away');
+    expect(least, inInclusiveRange(-150, -20), reason: 'braking charges');
+    // A 6.6 km lap of a city bus: a few kWh of 200, so 1 to 5 %.
+    final double usedPercent = first.batteryCharge! - last.batteryCharge!;
+    expect(usedPercent, inInclusiveRange(1, 5));
+    expect(last.range!, lessThan(first.range!));
+  });
+
+  test('a combustion car stays as it was', () {
+    final VehicleState s = RouteDrive(route).advance(0.05);
+    expect(s.isElectric, isFalse);
+    expect(s.powertrain, Powertrain.combustion);
+    expect(s.motorPower, isNull);
+    expect(s.batteryCharge, isNull);
+  });
+
   test('an open route is refused', () {
     expect(
       () => DriveRoute(<(double, double)>[(35.68, 139.76), (35.69, 139.77)]),

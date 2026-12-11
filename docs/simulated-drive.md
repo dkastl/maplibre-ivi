@@ -34,6 +34,9 @@ works anywhere.
 | `Vehicle.TraveledDistance` | uint32, m | Trip counter (from the first value seen) |
 | `Vehicle.Powertrain.Range` | uint32, m | Range |
 | `Vehicle.Exterior.AirTemperature` | float, °C | Outside temperature |
+| `Vehicle.Powertrain.Type` | string attribute: COMBUSTION, HYBRID, ELECTRIC | Which gauges (see [electric drive](#electric-drive)) |
+| `Vehicle.Powertrain.ElectricMotor.Power` | int16, kW, below 0 when regenerating | Power gauge |
+| `Vehicle.Powertrain.TractionBattery.StateOfCharge.Displayed` | float, % | Battery charge |
 | `Vehicle.Cabin.Infotainment.Navigation.Route.GeoJSON` | string, GeoJSON | The route and its stops, set by another app (overlay, see below) |
 
 These are VSS 6.0 paths and types, as KUKSA Databroker 0.7.2 loads them by
@@ -72,6 +75,27 @@ The car stays on the road because it only ever moves along the route line.
 Its heading is the direction of the road from 15 m behind to 25 m ahead, so
 small kinks in the route line don't swing the heading-up map. A route whose
 end is up to 20 m from its start is closed with a straight line.
+
+### Electric drive
+
+Most new shuttle buses are electric, so the cluster can look like one. It
+decides from `Vehicle.Powertrain.Type`: ELECTRIC, or a battery charge
+reported without a type, gives the electric cluster.
+
+- **Power instead of engine speed.** The left gauge shows the motor's
+  power from −100 to 200 kW. Below zero, in green, the motor brakes the bus
+  and charges the battery (regeneration).
+- **Battery instead of tank.** The top bar shows the battery's charge and
+  the range, with a charging-station icon.
+- **One gear.** P while standing, D while driving, as before.
+
+The simulation (`--electric` for the feeder, `MAPLIBRE_IVI_ELECTRIC=1` for
+the built-in one) is a small city bus: about 9 m, 11 t laden, a 250 kW
+motor and a 200 kWh battery starting at 82 %. The power is what the wheels
+need to speed up, roll and push the air, through the drive's losses (88 %
+efficient). Braking gives back 65 % of it, at most 150 kW. Air
+conditioning, doors and lights take another 4 kW. One lap uses about
+7 kWh, 3.5 % of the battery, or 1.1 kWh/km, which also gives the range.
 
 The turn signals come on 40 m before each turn (the road turning more than
 45° within 40 m: crossings and corners, not gentle bends), stay on while the

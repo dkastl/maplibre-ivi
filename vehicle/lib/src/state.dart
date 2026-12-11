@@ -13,6 +13,13 @@ abstract final class VssPath {
   static const String traveledDistance =
       'Vehicle.TraveledDistance'; // m, uint32
   static const String range = 'Vehicle.Powertrain.Range'; // m, uint32
+
+  /// COMBUSTION, HYBRID or ELECTRIC (string attribute).
+  static const String powertrainType = 'Vehicle.Powertrain.Type';
+  static const String motorPower =
+      'Vehicle.Powertrain.ElectricMotor.Power'; // kW, int16; < 0 regenerating
+  static const String batteryCharge =
+      'Vehicle.Powertrain.TractionBattery.StateOfCharge.Displayed'; // %
   static const String airTemperature =
       'Vehicle.Exterior.AirTemperature'; // °C, float
   static const String indicatorLeft =
@@ -54,7 +61,30 @@ abstract final class VssPath {
     traveledDistance,
     range,
     airTemperature,
+    powertrainType,
+    motorPower,
+    batteryCharge,
   ];
+}
+
+/// What drives the vehicle (VSS `Vehicle.Powertrain.Type`).
+enum Powertrain {
+  combustion('COMBUSTION'),
+  hybrid('HYBRID'),
+  electric('ELECTRIC');
+
+  const Powertrain(this.vss);
+
+  /// The value in VSS.
+  final String vss;
+
+  /// The powertrain for a VSS value, or null for an unknown one.
+  static Powertrain? fromVss(String v) {
+    for (final Powertrain p in values) {
+      if (p.vss == v) return p;
+    }
+    return null;
+  }
 }
 
 /// One snapshot of the vehicle, as the map and the cluster need it.
@@ -75,6 +105,9 @@ class VehicleState {
     this.traveledDistance,
     this.range,
     this.airTemperature,
+    this.powertrain,
+    this.motorPower,
+    this.batteryCharge,
   });
 
   final double latitude;
@@ -117,6 +150,21 @@ class VehicleState {
   /// Outside temperature, °C.
   final double? airTemperature;
 
+  /// What drives the vehicle; null when the source doesn't say.
+  final Powertrain? powertrain;
+
+  /// Electric motor power, kW: negative while it brakes and charges the
+  /// battery (regeneration).
+  final double? motorPower;
+
+  /// Traction battery charge as the driver is shown it, %.
+  final double? batteryCharge;
+
+  /// Electric: said so, or a battery charge reported without a type.
+  bool get isElectric =>
+      powertrain == Powertrain.electric ||
+      (powertrain == null && batteryCharge != null);
+
   VehicleState copyWith({
     double? latitude,
     double? longitude,
@@ -133,6 +181,9 @@ class VehicleState {
     double? traveledDistance,
     double? range,
     double? airTemperature,
+    Powertrain? powertrain,
+    double? motorPower,
+    double? batteryCharge,
   }) {
     return VehicleState(
       latitude: latitude ?? this.latitude,
@@ -150,6 +201,9 @@ class VehicleState {
       traveledDistance: traveledDistance ?? this.traveledDistance,
       range: range ?? this.range,
       airTemperature: airTemperature ?? this.airTemperature,
+      powertrain: powertrain ?? this.powertrain,
+      motorPower: motorPower ?? this.motorPower,
+      batteryCharge: batteryCharge ?? this.batteryCharge,
     );
   }
 
@@ -157,7 +211,8 @@ class VehicleState {
   String toString() =>
       'VehicleState(${latitude.toStringAsFixed(6)}, '
       '${longitude.toStringAsFixed(6)}, ${heading.toStringAsFixed(1)}°, '
-      '${speed.toStringAsFixed(1)} km/h, ${engineSpeed.round()} rpm, '
+      '${speed.toStringAsFixed(1)} km/h, '
+      '${isElectric ? '${motorPower?.round()} kW, ${batteryCharge?.toStringAsFixed(1)} %' : '${engineSpeed.round()} rpm'}, '
       'gear $gear${indicatorLeft ? ', ◀' : ''}${indicatorRight ? ', ▶' : ''}'
       '${hazard ? ', hazard' : ''}${doorsOpen ? ', doors open' : ''}'
       '${stopRequested ? ', stop requested' : ''})';
