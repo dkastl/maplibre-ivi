@@ -8,7 +8,8 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
-/// The style the themes are made from: light, with 3D buildings.
+/// The style the cluster's themes are made from: light, with 3D buildings.
+/// The normal demo uses its STYLE_URL; both must be OpenMapTiles styles.
 const String themeBaseStyle = String.fromEnvironment(
   'THEME_BASE_STYLE_URL',
   defaultValue: 'https://tiles.openfreemap.org/styles/liberty',
@@ -67,7 +68,7 @@ const Map<MapTheme, Map<String, dynamic>> _lights =
         'intensity': 0.35,
         'position': <num>[1.15, 210, 30],
       },
-      // Moonlight from above.
+      // Bluish moonlight from the south, halfway up the sky.
       MapTheme.night: <String, dynamic>{
         'anchor': 'map',
         'color': '#a9bcff',
@@ -138,16 +139,20 @@ void applyTheme(Map<String, dynamic> style, MapTheme theme) {
         id.contains('wood') ||
         id.contains('grass') ||
         id.contains('pitch') ||
-        id.contains('track') && source == 'landuse' ||
+        (id.contains('track') && source == 'landuse') ||
         id.contains('cemetery')) {
       colour = p.green;
+    } else if (source == 'aeroway' && type == 'line') {
+      colour = p.minor; // runways and taxiways
     } else if (source == 'landuse' ||
         source == 'landcover' ||
         source == 'aeroway' ||
         source == 'park') {
       colour = p.landuse;
     } else if (source == 'transportation') {
-      if (id.contains('rail')) {
+      if (type == 'fill') {
+        colour = p.path; // pedestrian areas such as station squares
+      } else if (id.contains('rail')) {
         colour = p.rail;
       } else if (id.contains('casing')) {
         colour = p.casing;

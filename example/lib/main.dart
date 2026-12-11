@@ -105,8 +105,9 @@ class _MapPageState extends State<MapPage> {
 
   Future<void> _nextTheme() async {
     setState(() => _theme = _theme.next);
+    if (!_driving) return; // used when the next drive starts
     final MapTheme theme = _theme;
-    final String style = await drivingStyle(themeBaseStyle, theme: theme);
+    final String style = await drivingStyle(_style, theme: theme);
     if (mounted && _driving && theme == _theme) {
       setState(() => _mapStyle = style);
     }
@@ -146,7 +147,7 @@ class _MapPageState extends State<MapPage> {
       });
     });
     final MapTheme theme = _theme;
-    final String style = await drivingStyle(themeBaseStyle, theme: theme);
+    final String style = await drivingStyle(_style, theme: theme);
     if (mounted && _driving && theme == _theme) {
       setState(() => _mapStyle = style);
     }
@@ -279,9 +280,9 @@ class _MapPageState extends State<MapPage> {
                             ),
                             IconButton(
                               tooltip:
-                                  'Map theme while driving: '
-                                  '${_theme.label}',
-                              onPressed: _driving ? _nextTheme : null,
+                                  'Driving theme: ${_theme.label}; '
+                                  'tap for ${_theme.next.label}',
+                              onPressed: _nextTheme,
                               icon: Icon(_theme.icon),
                             ),
                             IconButton(

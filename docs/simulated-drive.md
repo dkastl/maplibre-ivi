@@ -102,9 +102,11 @@ seconds, the original is used.
 
 ### Themes
 
-Three themes, made from one light OpenMapTiles style (OpenFreeMap
-"liberty"; `THEME_BASE_STYLE_URL` at build time for another) in
-`example/lib/themes.dart`:
+Three themes, made from one light OpenMapTiles style in
+`example/lib/themes.dart`: in the cluster OpenFreeMap "liberty"
+(`THEME_BASE_STYLE_URL` at build time for another), in the normal demo its
+`STYLE_URL`. Recolouring works by OpenMapTiles layer names, so the base
+must be an OpenMapTiles style.
 
 | Theme | Look |
 |---|---|
@@ -117,8 +119,13 @@ land use, road casing, major and minor roads, paths, rail, buildings) and
 drop shaded relief and boundaries. Each theme sets the style's light, which
 shades the sides of the 3D buildings.
 
+![Night](images/cluster-night.png)
+![Golden hour](images/cluster-golden.png)
+![Day](images/cluster-day.png)
+
 The button at the bottom right of the cluster switches the theme; in the
-normal demo, the theme button in the toolbar does so while driving. The
+normal demo, the theme button in the toolbar chooses the theme for driving
+(at once while driving, else for the next drive). The
 cluster starts at night, the normal demo by day; `MAPLIBRE_IVI_THEME=day`,
 `night` or `golden` chooses the start theme.
 
