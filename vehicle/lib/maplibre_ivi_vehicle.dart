@@ -5,8 +5,10 @@
 export 'src/demo_mode.dart' show DemoMode;
 export 'src/kuksa.dart'
     show
+        KuksaDemoMode,
         KuksaPublisher,
         KuksaRoute,
+        KuksaTextSignal,
         KuksaVehicleSignals,
         kuksaPositionIsWritten,
         parseKuksaAddress;

@@ -10,7 +10,9 @@
 // DemoMode): a car that passes the stops (drive, route) or an electric bus
 // that stops where someone gets off or on (shuttle, the default).
 // --electric or --combustion changes the vehicle; --hazard-at-stops turns
-// on the bus's hazard lights while it stands at a stop.
+// on the bus's hazard lights while it stands at a stop. When the app on the
+// centre display sets the demo mode in the databroker (tools/set-mode.sh),
+// the feeder follows it while driving; --mode is the vehicle until then.
 //
 // It refuses to start (exit 75) while something else already writes the
 // vehicle position, also while standing (another feeder, a simulator or a
@@ -93,6 +95,21 @@ Future<void> main(List<String> args) async {
     '${drive.electric ? 'electric' : 'combustion'}',
   );
 
+  // Follow the demo mode set over KUKSA; it wins over --mode.
+  DemoMode current = mode;
+  final KuksaDemoMode modeSignal = KuksaDemoMode(address);
+  final StreamSubscription<DemoMode?> modeSub = modeSignal.modes.listen((
+    DemoMode? m,
+  ) {
+    if (m == null || m == current) return;
+    current = m;
+    m.applyTo(drive, electric: electric, hazardAtStops: hazard);
+    stdout.writeln(
+      'demo mode set over KUKSA: ${m.label}, '
+      '${drive.electric ? 'electric' : 'combustion'}',
+    );
+  });
+
   bool busy = false;
   int sent = 0;
   int failed = 0;
@@ -118,6 +135,8 @@ Future<void> main(List<String> args) async {
     ProcessSignal.sigterm.watch().first,
   ]);
   await sub.cancel();
+  await modeSub.cancel();
+  await modeSignal.close();
   await drive.close();
   await publisher.close();
   exit(0); // the other signal watch would keep the process alive

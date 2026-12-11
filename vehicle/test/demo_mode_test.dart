@@ -47,6 +47,18 @@ void main() {
     expect(s.powertrain, Powertrain.electric);
   });
 
+  test('a drive switches mode while driving', () {
+    final RouteDrive drive = DemoMode.shuttle.drive(route);
+    expect(drive.advance(0.05).powertrain, Powertrain.electric);
+    DemoMode.onRoute.applyTo(drive);
+    final (bool doors, VehicleState s) = lap(drive);
+    expect(s.powertrain, Powertrain.combustion);
+    expect(s.engineSpeed, greaterThan(0));
+    expect(doors, isFalse, reason: 'a car passes the stops');
+    DemoMode.shuttle.applyTo(drive);
+    expect(drive.advance(0.05).powertrain, Powertrain.electric);
+  });
+
   test('the vehicle can be changed', () {
     expect(
       DemoMode.shuttle.drive(route, electric: false).advance(0.05).powertrain,

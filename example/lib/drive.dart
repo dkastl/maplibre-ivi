@@ -32,6 +32,15 @@ KuksaRoute? openRouteSignal() {
   return KuksaRoute(address);
 }
 
+/// The demo mode the app on the centre display sets over KUKSA (see
+/// `vehicle/bin/mode.dart`), when the demo reads the vehicle from KUKSA;
+/// null otherwise.
+KuksaDemoMode? openDemoModeSignal() {
+  final String? address = Platform.environment['KUKSA_ADDRESS'];
+  if (address == null || address.isEmpty) return null;
+  return KuksaDemoMode(address);
+}
+
 /// The demo's route, with its stops.
 Future<DriveRoute> loadDriveRoute() async =>
     DriveRoute.fromGeoJson(await rootBundle.loadString(driveRouteAsset));

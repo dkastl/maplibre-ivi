@@ -79,6 +79,18 @@ class _ClusterPageState extends State<ClusterPage> {
   RouteView? _routeView;
   KuksaRoute? _routeSignal;
   StreamSubscription<String?>? _routeSub;
+  KuksaDemoMode? _modeSignal;
+  StreamSubscription<DemoMode?>? _modeSub;
+
+  /// The demo mode: the start mode until the app on the centre display
+  /// sets one over KUKSA.
+  late final ValueNotifier<DemoMode> _mode = ValueNotifier<DemoMode>(
+    widget.mode,
+  );
+
+  /// The route the vehicle follows (bundled, or set over KUKSA), shown
+  /// when the mode shows routes.
+  DriveRoute? _route;
   final ValueNotifier<RouteProgress?> _progress = ValueNotifier<RouteProgress?>(
     null,
   );
@@ -135,13 +147,13 @@ class _ClusterPageState extends State<ClusterPage> {
       return;
     }
     // Free drive shows no route; the simulation still drives round it.
-    if (widget.mode.showsRoute) {
-      if (route != null) _useRoute(route);
-      // Over KUKSA another app can set the route; until it does, the
-      // bundled one stays.
-      _routeSignal = openRouteSignal();
-      _routeSub = _routeSignal?.routes.listen(_onRouteSignal);
-    }
+    _useRoute(route);
+    // Over KUKSA another app can set the route and the demo mode; until it
+    // does, the bundled route and the start mode stay.
+    _routeSignal = openRouteSignal();
+    _routeSub = _routeSignal?.routes.listen(_onRouteSignal);
+    _modeSignal = openDemoModeSignal();
+    _modeSub = _modeSignal?.modes.listen(_onModeSignal);
     _signals = signals;
     _sub = signals.states.listen(_onState);
   }
@@ -159,13 +171,29 @@ class _ClusterPageState extends State<ClusterPage> {
   }
 
   void _useRoute(DriveRoute? route) {
+    _route = route;
+    _showRoute();
+  }
+
+  /// Shows [_route] as the mode does: not at all in free drive, without
+  /// its stops for a car.
+  void _showRoute() {
+    final DriveRoute? route = _mode.value.showsRoute ? _route : null;
     _routeView?.update(null); // takes the old route off the map
     _guide = route == null ? null : RouteGuide(route);
     _routeView = route == null
         ? null
-        : RouteView(_controller, route, stops: widget.mode.busStops);
+        : RouteView(_controller, route, stops: _mode.value.busStops);
     _progress.value = null;
     _camera.turnAhead = false;
+  }
+
+  void _onModeSignal(DemoMode? mode) {
+    // Not set (yet), or not a mode this app knows: keep the one shown.
+    if (mode == null || mode == _mode.value) return;
+    debugPrint('demo mode set over KUKSA: ${mode.label}');
+    _mode.value = mode;
+    _showRoute();
   }
 
   void _onRouteSignal(String? geojson) {
@@ -245,6 +273,8 @@ class _ClusterPageState extends State<ClusterPage> {
     _signals?.close();
     _routeSub?.cancel();
     _routeSignal?.close();
+    _modeSub?.cancel();
+    _modeSignal?.close();
     _camera.dispose();
     for (final ChangeNotifier n in <ChangeNotifier>[
       _speed,
@@ -261,6 +291,7 @@ class _ClusterPageState extends State<ClusterPage> {
       _temperature,
       _progress,
       _stopStatus,
+      _mode,
     ]) {
       n.dispose();
     }
@@ -392,10 +423,13 @@ class _ClusterPageState extends State<ClusterPage> {
           right: 0,
           top: 92,
           child: Center(
-            child: GuidancePanel(
-              progress: _progress,
-              stop: _stopStatus,
-              showStops: widget.mode.busStops,
+            child: ValueListenableBuilder<DemoMode>(
+              valueListenable: _mode,
+              builder: (_, DemoMode mode, _) => GuidancePanel(
+                progress: _progress,
+                stop: _stopStatus,
+                showStops: mode.busStops,
+              ),
             ),
           ),
         ),

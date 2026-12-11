@@ -27,6 +27,22 @@
                     }
                   }
                 }
+              },
+              "Demo": {
+                "type": "branch",
+                "description": "The demo the displays show, as set by the app on the centre display. An overlay of maplibre-ivi, not part of COVESA VSS.",
+                "children": {
+                  "Mode": {
+                    "type": "sensor",
+                    "datatype": "string",
+                    "allowed": [
+                      "drive",
+                      "route",
+                      "shuttle"
+                    ],
+                    "description": "The demo mode: drive (a car, no route shown), route (a car following its route) or shuttle (an electric shuttle bus with its stops). Clusters and simulations follow it."
+                  }
+                }
               }
             }
           },

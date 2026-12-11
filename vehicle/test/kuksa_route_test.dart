@@ -42,5 +42,35 @@ void main() {
 
   test('a malformed address is refused', () {
     expect(() => KuksaRoute('host:99999'), throwsFormatException);
+    expect(() => KuksaDemoMode('host:99999'), throwsFormatException);
+  });
+
+  test('the demo mode: none yet, set, changed, unknown', () async {
+    SubscribeResponse mode(String? id) => SubscribeResponse(
+      entries: <String, Datapoint>{
+        VssPath.demoMode: id == null
+            ? Datapoint()
+            : Datapoint(value: Value(string: id)),
+      }.entries,
+    );
+    final StreamController<SubscribeResponse> responses =
+        StreamController<SubscribeResponse>();
+    final KuksaDemoMode signal = KuksaDemoMode.fromResponses(responses.stream);
+    final List<DemoMode?> seen = <DemoMode?>[];
+    final StreamSubscription<DemoMode?> sub = signal.modes.listen(seen.add);
+
+    responses
+      ..add(mode(null))
+      ..add(mode('route'))
+      ..add(mode('route')) // repeated: nothing new
+      ..add(mode('shuttle'))
+      ..add(mode('bus')) // not a mode: as if none
+      ..add(_response('{"a":1}')); // the route's update: ignored
+    await Future<void>.delayed(Duration.zero);
+
+    expect(seen, <DemoMode?>[null, DemoMode.onRoute, DemoMode.shuttle, null]);
+    await sub.cancel();
+    await signal.close();
+    await responses.close();
   });
 }

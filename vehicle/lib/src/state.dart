@@ -48,6 +48,10 @@ abstract final class VssPath {
   static const String route =
       'Vehicle.Cabin.Infotainment.Navigation.Route.GeoJSON';
 
+  /// The demo mode the displays show (string: drive, route, shuttle), set
+  /// by the app on the centre display: an overlay as [route], not in [all].
+  static const String demoMode = 'Vehicle.Cabin.Infotainment.Demo.Mode';
+
   static const List<String> all = <String>[
     speed,
     latitude,

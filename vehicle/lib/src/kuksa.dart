@@ -14,6 +14,7 @@ import 'package:grpc/grpc.dart';
 import 'package:protobuf/well_known_types/google/protobuf/timestamp.pb.dart';
 import 'generated/kuksa/val/v2/types.pb.dart';
 import 'generated/kuksa/val/v2/val.pbgrpc.dart';
+import 'demo_mode.dart';
 import 'state.dart';
 
 /// Parses "host:port"; the port defaults to 55555, the databroker's.
@@ -526,17 +527,24 @@ class KuksaPublisher {
 
   /// Sets the route the vehicle follows ([VssPath.route]): GeoJSON text,
   /// or an empty string for none.
-  Future<void> publishRoute(String geojson) async {
+  Future<void> publishRoute(String geojson) =>
+      _publishText(VssPath.route, geojson);
+
+  /// Sets the demo mode the displays show ([VssPath.demoMode]).
+  Future<void> publishDemoMode(DemoMode mode) =>
+      _publishText(VssPath.demoMode, mode.id);
+
+  Future<void> _publishText(String path, String text) async {
     final DateTime now = DateTime.now().toUtc();
     await _client.publishValue(
       PublishValueRequest(
-        signalId: SignalID(path: VssPath.route),
+        signalId: SignalID(path: path),
         dataPoint: Datapoint(
           timestamp: Timestamp(
             seconds: Int64(now.millisecondsSinceEpoch ~/ 1000),
             nanos: (now.microsecondsSinceEpoch % 1000000) * 1000,
           ),
-          value: Value(string: geojson),
+          value: Value(string: text),
         ),
       ),
     );
@@ -545,27 +553,62 @@ class KuksaPublisher {
   Future<void> close() => _ch.shutdown();
 }
 
-/// The route another app sets over KUKSA ([VssPath.route]), resubscribing
-/// after errors.
+/// The route another app sets over KUKSA ([VssPath.route]).
 ///
 /// [routes] gives the GeoJSON text each time it changes: an empty string
-/// when the route was cleared, and null while the databroker has no value
-/// for it (no app has set one yet, or the databroker restarted and lost
-/// it). A databroker without the overlay refuses the subscription: that is
-/// logged once and retried every 2 s, and [routes] stays silent. A
-/// broadcast stream without replay: listen before the first value.
-class KuksaRoute {
+/// when the route was cleared; see [KuksaTextSignal].
+class KuksaRoute extends KuksaTextSignal {
   /// Throws [FormatException] for a malformed address.
-  KuksaRoute(String address)
+  KuksaRoute(String address) : super(address, VssPath.route);
+
+  /// Reads [responses] instead of a databroker, for tests.
+  KuksaRoute.fromResponses(Stream<SubscribeResponse> responses)
+    : super.fromResponses(responses, VssPath.route);
+
+  Stream<String?> get routes => values;
+}
+
+/// The demo mode the app on the centre display sets over KUKSA
+/// ([VssPath.demoMode]).
+///
+/// [modes] gives the mode each time it changes, and null while the
+/// databroker has none (or an unknown one); see [KuksaTextSignal].
+class KuksaDemoMode extends KuksaTextSignal {
+  /// Throws [FormatException] for a malformed address.
+  KuksaDemoMode(String address) : super(address, VssPath.demoMode);
+
+  /// Reads [responses] instead of a databroker, for tests.
+  KuksaDemoMode.fromResponses(Stream<SubscribeResponse> responses)
+    : super.fromResponses(responses, VssPath.demoMode);
+
+  Stream<DemoMode?> get modes =>
+      values.map((String? id) => id == null ? null : DemoMode.parse(id));
+}
+
+/// A text signal another app sets over KUKSA, such as [VssPath.route],
+/// resubscribing after errors.
+///
+/// [values] gives the text each time it changes, and null while the
+/// databroker has no value for it (no app has set one yet, or the
+/// databroker restarted and lost it). A databroker without the overlay
+/// refuses the subscription: that is logged once and retried every 2 s,
+/// and [values] stays silent. A broadcast stream without replay: listen
+/// before the first value.
+class KuksaTextSignal {
+  /// Throws [FormatException] for a malformed address.
+  KuksaTextSignal(String address, this.path)
     : _channelFactory = (() => _channel(address)),
       _responses = null {
     parseKuksaAddress(address);
   }
 
   /// Reads [responses] instead of a databroker, for tests.
-  KuksaRoute.fromResponses(Stream<SubscribeResponse> responses)
+  KuksaTextSignal.fromResponses(Stream<SubscribeResponse> responses, this.path)
     : _channelFactory = null,
       _responses = responses;
+
+  /// The signal's VSS path.
+  final String path;
 
   final ClientChannel Function()? _channelFactory;
   final Stream<SubscribeResponse>? _responses;
@@ -580,7 +623,7 @@ class KuksaRoute {
   String? _last;
   String? _lastError;
 
-  Stream<String?> get routes {
+  Stream<String?> get values {
     if (!_started && !_closed) {
       _started = true;
       _connect();
@@ -594,20 +637,20 @@ class KuksaRoute {
     if (responses != null) {
       _sub = responses.listen(
         _onResponse,
-        onError: (Object e) => stderr.writeln('[kuksa route] $e'),
+        onError: (Object e) => stderr.writeln('[kuksa $path] $e'),
       );
       return;
     }
     _ch = _channelFactory!();
     _sub = VALClient(_ch!)
-        .subscribe(SubscribeRequest(signalPaths: <String>[VssPath.route]))
+        .subscribe(SubscribeRequest(signalPaths: <String>[path]))
         .listen(
           _onResponse,
           onError: (Object e) {
             final String text = _errorKind(e);
             if (text != _lastError) {
               _lastError = text;
-              stderr.writeln('[kuksa route] $e; retrying every 2 s');
+              stderr.writeln('[kuksa $path] $e; retrying every 2 s');
             }
             _reconnect();
           },
@@ -627,7 +670,7 @@ class KuksaRoute {
 
   void _onResponse(SubscribeResponse r) {
     _lastError = null; // connected: log the next failure again
-    final Datapoint? dp = r.entries[VssPath.route];
+    final Datapoint? dp = r.entries[path];
     if (dp == null) return;
     final String? text = dp.hasValue() && dp.value.hasString()
         ? dp.value.string
