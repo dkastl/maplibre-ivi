@@ -24,20 +24,39 @@ const String _style = String.fromEnvironment(
 const List<(String, MapCamera)> _places = <(String, MapCamera)>[
   (
     'Tokyo Station',
-    MapCamera(latitude: 35.6812, longitude: 139.7671, zoom: 16, pitch: 60, bearing: -20),
+    MapCamera(
+      latitude: 35.6812,
+      longitude: 139.7671,
+      zoom: 16,
+      pitch: 60,
+      bearing: -20,
+    ),
   ),
   (
     'Shibuya',
-    MapCamera(latitude: 35.6595, longitude: 139.7005, zoom: 16.5, pitch: 60, bearing: 30),
+    MapCamera(
+      latitude: 35.6595,
+      longitude: 139.7005,
+      zoom: 16.5,
+      pitch: 60,
+      bearing: 30,
+    ),
   ),
   (
     'Nagoya Station',
-    MapCamera(latitude: 35.1709, longitude: 136.8815, zoom: 16, pitch: 55, bearing: 0),
+    MapCamera(
+      latitude: 35.1709,
+      longitude: 136.8815,
+      zoom: 16,
+      pitch: 55,
+      bearing: 0,
+    ),
   ),
 ];
 
 void main(List<String> args) {
-  final bool cluster = args.contains('--cluster') ||
+  final bool cluster =
+      args.contains('--cluster') ||
       Platform.environment['MAPLIBRE_IVI_DEMO'] == 'cluster';
   runApp(cluster ? const ClusterApp() : const DemoApp());
 }
@@ -75,7 +94,9 @@ class _MapPageState extends State<MapPage> {
   /// Following the vehicle (simulated drive or KUKSA signals).
   VehicleSignals? _signals;
   StreamSubscription<VehicleState>? _drive;
-  late CameraFollower _camera = CameraFollower(_controller);
+  DriverCamera? _camera; // while driving
+  final ValueNotifier<bool> _left = ValueNotifier<bool>(false);
+  final ValueNotifier<bool> _right = ValueNotifier<bool>(false);
 
   /// The map style; a calmer driving version while driving.
   String _mapStyle = _style;
@@ -103,10 +124,15 @@ class _MapPageState extends State<MapPage> {
       await signals.close();
       return;
     }
+    final DriverCamera camera = DriverCamera(_controller);
     setState(() {
       _signals = signals;
-      _camera = CameraFollower(_controller);
-      _drive = signals.states.listen(_camera.update);
+      _camera = camera;
+      _drive = signals.states.listen((VehicleState s) {
+        camera.update(s);
+        _left.value = s.indicatorLeft;
+        _right.value = s.indicatorRight;
+      });
     });
     final String style = await drivingStyle(_style);
     if (mounted && _driving) setState(() => _mapStyle = style);
@@ -115,10 +141,14 @@ class _MapPageState extends State<MapPage> {
   void _stopDrive() {
     _drive?.cancel();
     _signals?.close();
+    _camera?.dispose();
+    _left.value = false;
+    _right.value = false;
     if (mounted) {
       setState(() {
         _drive = null;
         _signals = null;
+        _camera = null;
         _mapStyle = _style;
       });
     }
@@ -154,7 +184,50 @@ class _MapPageState extends State<MapPage> {
     }
     _drive?.cancel();
     _signals?.close();
+    _camera?.dispose();
+    _left.dispose();
+    _right.dispose();
     super.dispose();
+  }
+
+  /// The car, its turn signals and the follow button over the map.
+  List<Widget> _driveOverlay(DriverCamera camera) {
+    return <Widget>[
+      Positioned.fill(
+        child: IgnorePointer(
+          child: ValueListenableBuilder<bool>(
+            valueListenable: camera.following,
+            builder: (_, bool following, _) => following
+                ? Align(
+                    alignment: Alignment(0, 2 * camera.vehicleY - 1),
+                    child: const VehicleMarker(),
+                  )
+                : const SizedBox.shrink(),
+          ),
+        ),
+      ),
+      Positioned(
+        top: 12,
+        left: 0,
+        right: 0,
+        child: IgnorePointer(
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: <Widget>[
+              TurnSignal(on: _left, right: false),
+              const SizedBox(width: 120),
+              TurnSignal(on: _right, right: true),
+            ],
+          ),
+        ),
+      ),
+      Positioned(
+        bottom: 24,
+        left: 0,
+        right: 0,
+        child: Center(child: FollowButton(camera: camera)),
+      ),
+    ];
   }
 
   @override
@@ -172,11 +245,11 @@ class _MapPageState extends State<MapPage> {
                           styleUrl: _mapStyle,
                           initialCamera: _places.first.$2,
                           controller: _controller,
+                          onUserGesture: () => _camera?.pause(),
                         )
                       : const Center(child: Text('Map removed')),
                 ),
-                if (_driving && _showMap)
-                  const IgnorePointer(child: Center(child: VehicleMarker())),
+                if (_camera != null && _showMap) ..._driveOverlay(_camera!),
                 Positioned(
                   left: 12,
                   top: 12,
@@ -226,7 +299,9 @@ class _MapPageState extends State<MapPage> {
                               tooltip: _split ? 'Close panel' : 'Open panel',
                               onPressed: () => setState(() => _split = !_split),
                               icon: Icon(
-                                _split ? Icons.close_fullscreen : Icons.vertical_split,
+                                _split
+                                    ? Icons.close_fullscreen
+                                    : Icons.vertical_split,
                               ),
                             ),
                             IconButton(

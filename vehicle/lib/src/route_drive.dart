@@ -77,14 +77,21 @@ class RouteDrive implements VehicleSignals {
     this.stopSeconds = 4,
     this.tick = const Duration(milliseconds: 50),
     this.timeScale = 1,
-  }) {
+    this.redLightChance = 0.5,
+    int seed = 7,
+  }) : _random = math.Random(seed) {
     _prepare();
+    _newLap();
   }
 
   final DriveRoute route;
 
-  /// km/h on straight roads.
+  /// Average km/h on straight roads; it varies along the route by about
+  /// ±25 %, as traffic and the road do.
   final double cruiseSpeed;
+
+  /// The chance that a traffic light at a turn is red, each lap.
+  final double redLightChance;
 
   /// m/s² allowed sideways in bends.
   final double maxLateral;
@@ -120,6 +127,20 @@ class RouteDrive implements VehicleSignals {
   double _s = 0; // position along the route, metres
   double _v = 0; // m/s
   double _stopLeft = 0;
+  double _trip = 0; // km driven since the start
+  double _a = 0; // m/s², the last change of speed
+  int _gear = 0;
+  bool _atLight = false; // standing at a red light (not at the lap end)
+
+  final math.Random _random;
+
+  /// Red lights of this lap: where the car stops (metres) and for how long
+  /// (seconds), in route order.
+  final List<(double, double)> _stops = <(double, double)>[];
+
+  /// Odometer at the start, km, and range with a full tank, km.
+  static const double _odometerStart = 12480;
+  static const double _fullRange = 520;
 
   @override
   Stream<VehicleState> get states {
@@ -159,10 +180,23 @@ class RouteDrive implements VehicleSignals {
     }
     _length = _cum.last;
 
+    // Cruise speed varying along the road: three slow waves with random
+    // phases, between about 0.7 and 1.3 times the average.
+    final List<double> phase = <double>[
+      for (int i = 0; i < 3; i++) _random.nextDouble() * 2 * math.pi,
+    ];
+    double cruiseAt(double s) =>
+        cruiseSpeed /
+        3.6 *
+        (1 +
+            0.16 * math.sin(2 * math.pi * s / 900 + phase[0]) +
+            0.09 * math.sin(2 * math.pi * s / 330 + phase[1]) +
+            0.05 * math.sin(2 * math.pi * s / 110 + phase[2]));
     // Speed limit from curvature: heading change over the next 30 m.
     final int n = (_length / _sample).ceil() + 1;
-    final double cruise = cruiseSpeed / 3.6;
-    final List<double> limit = List<double>.filled(n, cruise);
+    final List<double> limit = <double>[
+      for (int i = 0; i < n; i++) cruiseAt(i * _sample),
+    ];
     for (int i = 0; i < n; i++) {
       final double s = i * _sample;
       final double turn = _angleDiff(
@@ -171,12 +205,10 @@ class RouteDrive implements VehicleSignals {
       ).abs();
       if (turn > 1e-3) {
         final double radius = 30 / turn; // arc length / angle
-        limit[i] = math.min(cruise, math.sqrt(maxLateral * radius));
+        limit[i] = math.min(limit[i], math.sqrt(maxLateral * radius));
       }
       limit[i] = math.max(limit[i], 3); // never crawl below ~10 km/h
     }
-    // Come to a stop at the end of the lap (the stop before the next one).
-    limit[n - 1] = 0;
     // Braking before bends (backwards) and speeding up after them.
     for (int i = n - 2; i >= 0; i--) {
       limit[i] = math.min(
@@ -243,14 +275,17 @@ class RouteDrive implements VehicleSignals {
     if (_stopLeft == 0 && _s == 0 && _v == 0 && _timer == null) {
       _stopLeft = stopSeconds; // first call without the timer: start stopped
     }
+    final double before = _v;
     if (_stopLeft > 0) {
       _stopLeft -= dt;
       _v = 0;
     } else {
-      // Brake smoothly into the end of the lap; a little speed always, so
-      // the car gets there.
-      final double toEnd = math.sqrt(2 * maxBrake * math.max(0, _length - _s));
-      final double target = math.max(math.min(_profileAt(_s), toEnd), 0.3);
+      // The next place to stop: a red light, or the end of the lap.
+      final double stopAt = _stops.isNotEmpty ? _stops.first.$1 : _length;
+      // Brake smoothly into it; a little speed always, so the car gets
+      // there.
+      final double toStop = math.sqrt(2 * maxBrake * math.max(0, stopAt - _s));
+      final double target = math.max(math.min(_profileAt(_s), toStop), 0.3);
       // Follow the profile within the acceleration limits.
       if (_v < target) {
         _v = math.min(target, _v + maxAccel * dt);
@@ -258,13 +293,35 @@ class RouteDrive implements VehicleSignals {
         _v = math.max(target, _v - maxBrake * dt);
       }
       _s += _v * dt;
-      if (_s >= _length - 0.05) {
-        _s -= _length;
-        _stopLeft = stopSeconds;
+      _trip += _v * dt / 1000;
+      if (_v > 0) _atLight = false;
+      if (_s >= stopAt - 0.05) {
         _v = 0;
+        if (_stops.isNotEmpty) {
+          _stopLeft = _stops.removeAt(0).$2; // wait for green
+          _atLight = true;
+        } else {
+          _s -= _length;
+          _stopLeft = stopSeconds;
+          _newLap();
+        }
       }
     }
+    if (dt > 0) _a = (_v - before) / dt;
     return _stateAt(_s, _v);
+  }
+
+  /// Decides which traffic lights at the turns are red this lap, and for
+  /// how long: the car stops 8 m before the corner.
+  void _newLap() {
+    _stops.clear();
+    for (final (double from, double _, bool _) in _turns) {
+      final double corner = from + 40;
+      if (corner < 60 || corner > _length - 30) continue;
+      if (_random.nextDouble() < redLightChance) {
+        _stops.add((corner - 8, 4 + _random.nextDouble() * 10));
+      }
+    }
   }
 
   VehicleState _stateAt(double s, double v) {
@@ -273,24 +330,38 @@ class RouteDrive implements VehicleSignals {
     // route line would otherwise swing the heading-up map left and right.
     final double heading = _headingAt(s + 5, 20);
     final double kmh = v * 3.6;
-    final int gear = kmh < 0.5
-        ? 0
-        : kmh < 18
-        ? 1
-        : kmh < 32
-        ? 2
-        : kmh < 45
-        ? 3
-        : kmh < 60
-        ? 4
-        : 5;
+    // An automatic gearbox: shifts up at the top of a gear's band, later
+    // when speeding up hard, and down a little below it, so it doesn't hunt.
+    const List<double> upAt = <double>[0, 18, 32, 46, 62, 999];
+    if (kmh < 0.5) {
+      _gear = 0;
+    } else {
+      if (_gear == 0) _gear = 1;
+      final double late = _a > 0.6 ? 6 : 0;
+      while (_gear < 5 && kmh > upAt[_gear] + late) {
+        _gear++;
+      }
+      while (_gear > 1 && kmh < upAt[_gear - 1] - 4) {
+        _gear--;
+      }
+    }
+    final int gear = _gear;
     const List<double> rpmPerKmh = <double>[0, 110, 62, 44, 34, 28];
-    final double rpm = gear == 0 ? 750 : 900 + kmh * rpmPerKmh[gear];
+    // The engine revs higher under load, lower when coasting or braking,
+    // and never quite still.
+    final double load = _a.clamp(-1.0, 1.2) * (_a > 0 ? 450 : 200);
+    final double rpm = gear == 0
+        ? 720 + _random.nextDouble() * 60
+        : math.max(
+            800,
+            900 + kmh * rpmPerKmh[gear] + load + _random.nextDouble() * 40,
+          );
     // Blink from shortly before a turn until it is done. A turn right after
     // the lap start is signalled once the car pulls away, not while it rolls
     // to the stop at the end of the lap, as a driver would.
     bool left = false, right = false;
-    if (v > 0) {
+    // Keep blinking while waiting at a red light in the turn.
+    if (v > 0 || _atLight) {
       for (final (double from, double to, bool isRight) in _turns) {
         if (s >= from && s <= to) {
           if (isRight) {
@@ -311,6 +382,9 @@ class RouteDrive implements VehicleSignals {
       gear: gear,
       indicatorLeft: left,
       indicatorRight: right,
+      traveledDistance: _odometerStart + _trip,
+      range: math.max(0, _fullRange - 40 - _trip * 1.15),
+      airTemperature: 8,
     );
   }
 

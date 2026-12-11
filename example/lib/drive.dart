@@ -10,9 +10,11 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:maplibre_ivi/maplibre_ivi.dart';
 import 'package:maplibre_ivi_vehicle/maplibre_ivi_vehicle.dart';
@@ -29,29 +31,146 @@ Future<VehicleSignals> openVehicleSignals() async {
   return RouteDrive(DriveRoute.fromGeoJson(geojson));
 }
 
-/// Moves the map camera with the vehicle. Each move lasts as long as the gap
-/// since the previous one (80 to 300 ms), so the camera arrives just as the
-/// next position comes in and the motion is continuous, not stop-and-go.
-class CameraFollower {
-  CameraFollower(this.controller);
+/// A chase camera close behind the vehicle, moved on every screen frame.
+///
+/// Positions arrive a few times a second. The camera glides from where it is
+/// to the newest position over the time the last gap took, so it is one
+/// update behind but never jumps. The eye sits [back] metres behind the car
+/// and [up] metres above it, looking at the road [ahead] metres in front:
+/// above the street the car came along, not swinging through buildings.
+///
+/// Panning, zooming or turning the map pauses following ([following] turns
+/// false); it resumes after [resumeAfter] without gestures, or with
+/// [resume].
+class DriverCamera {
+  DriverCamera(
+    this.controller, {
+    this.back = 40,
+    this.up = 16,
+    this.ahead = 50,
+    this.resumeAfter = const Duration(seconds: 15),
+  }) {
+    _ticker = Ticker(_onFrame)..start();
+  }
 
   final MapLibreMapController controller;
-  final Stopwatch _since = Stopwatch()..start();
-  bool _placed = false;
+  final double back, up, ahead;
+  final Duration resumeAfter;
+
+  /// Whether the camera follows the vehicle right now.
+  final ValueNotifier<bool> following = ValueNotifier<bool>(true);
+
+  /// Where the vehicle appears on screen: 0 is the top of the map, 1 the
+  /// bottom; it is always centred left to right.
+  double get vehicleY {
+    final double below =
+        math.atan2(up, back) - math.atan2(up, back + ahead); // radians
+    // MapLibre's vertical field of view is 36.87°: tan(half) = 1/3.
+    return 0.5 + 1.5 * math.tan(below);
+  }
+
+  late final Ticker _ticker;
+  final Stopwatch _clock = Stopwatch()..start();
+  VehicleState? _from, _to;
+  Duration _toAt = Duration.zero;
+  double _gapMs = 100; // smoothed time between updates
+  Timer? _resume;
+  bool _settled = false; // the camera already shows _to
 
   void update(VehicleState s) {
-    if (!controller.isReady) return;
-    final int gap = _since.elapsedMilliseconds;
-    if (_placed && gap < 80) return; // at most about 12 moves a second
-    _since.reset();
-    if (!_placed) {
-      controller.jumpTo(followCamera(s));
-      _placed = true;
-      return;
+    final Duration now = _clock.elapsed;
+    if (_to == null) {
+      _from = s;
+    } else {
+      _from = _at(now);
+      final double gap = (now - _toAt).inMicroseconds / 1000;
+      _gapMs = (_gapMs * 0.7 + gap.clamp(30, 500) * 0.3);
     }
-    controller.easeTo(
-      followCamera(s),
-      Duration(milliseconds: gap.clamp(80, 300)),
+    _to = s;
+    _toAt = now;
+    _settled = false;
+  }
+
+  /// Stops following until [resumeAfter] has passed without another call.
+  void pause() {
+    following.value = false;
+    _resume?.cancel();
+    _resume = Timer(resumeAfter, resume);
+  }
+
+  void resume() {
+    _resume?.cancel();
+    following.value = true;
+    _settled = false;
+  }
+
+  void dispose() {
+    _ticker.dispose();
+    _resume?.cancel();
+    following.dispose();
+  }
+
+  /// The interpolated position at [now]: lat/lon straight, heading the
+  /// shorter way round.
+  VehicleState _at(Duration now) {
+    final VehicleState from = _from!, to = _to!;
+    final double t = ((now - _toAt).inMicroseconds / 1000 / _gapMs).clamp(
+      0.0,
+      1.0,
+    );
+    double dh = (to.heading - from.heading) % 360;
+    if (dh > 180) dh -= 360;
+    return to.copyWith(
+      latitude: from.latitude + (to.latitude - from.latitude) * t,
+      longitude: from.longitude + (to.longitude - from.longitude) * t,
+      heading: (from.heading + dh * t) % 360,
+    );
+  }
+
+  void _onFrame(Duration _) {
+    if (_to == null || !following.value || _settled) return;
+    if (!controller.isReady) return;
+    final Duration now = _clock.elapsed;
+    final VehicleState s = _at(now);
+    if ((now - _toAt).inMicroseconds / 1000 >= _gapMs) _settled = true;
+    final double h = s.heading * math.pi / 180;
+    const double mPerDegLat = 111320;
+    final double mPerDegLon = 111320 * math.cos(s.latitude * math.pi / 180);
+    (double, double) offset(double metres) => (
+      s.latitude + metres * math.cos(h) / mPerDegLat,
+      s.longitude + metres * math.sin(h) / mPerDegLon,
+    );
+    final (double eyeLat, double eyeLon) = offset(-back);
+    final (double lookLat, double lookLon) = offset(ahead);
+    final bool done = controller.lookAt(
+      eyeLatitude: eyeLat,
+      eyeLongitude: eyeLon,
+      eyeAltitude: up,
+      targetLatitude: lookLat,
+      targetLongitude: lookLon,
+    );
+    if (!done) controller.jumpTo(followCamera(s)); // older native library
+  }
+}
+
+/// A button that brings the camera back to the vehicle; shown while the
+/// map is not following.
+class FollowButton extends StatelessWidget {
+  const FollowButton({super.key, required this.camera});
+
+  final DriverCamera camera;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<bool>(
+      valueListenable: camera.following,
+      builder: (BuildContext context, bool following, _) => following
+          ? const SizedBox.shrink()
+          : FloatingActionButton.extended(
+              onPressed: camera.resume,
+              icon: const Icon(Icons.navigation),
+              label: const Text('Follow'),
+            ),
     );
   }
 }
@@ -59,8 +178,7 @@ class CameraFollower {
 final Map<String, Future<String>> _drivingStyles = <String, Future<String>>{};
 
 /// A calmer version of the style at [baseUrl] for driving: 3D buildings
-/// (added if the style has none), and of the labels only the names of
-/// larger roads. Written to a new temporary file once per style; returns its
+/// (added if the style has none) and no labels. Written to a new temporary file once per style; returns its
 /// file:// URL, or [baseUrl] itself if the style cannot be loaded.
 Future<String> drivingStyle(String baseUrl) =>
     _drivingStyles.putIfAbsent(baseUrl, () => _makeDrivingStyle(baseUrl));
@@ -79,24 +197,11 @@ Future<String> _makeDrivingStyle(String baseUrl) async {
     _absoluteUrls(style, base);
     final List<dynamic> layers = style['layers'] as List<dynamic>;
 
-    // Labels: keep road names, but not of paths and minor streets. Only for
-    // OpenMapTiles styles (other schemas are left alone).
-    final bool openMapTiles = layers.any(
-      (dynamic l) =>
-          (l as Map<String, dynamic>)['source-layer'] == 'transportation_name',
+    // No labels: MapLibre draws them over 3D buildings, so from close
+    // behind the car they show through walls.
+    layers.removeWhere(
+      (dynamic l) => (l as Map<String, dynamic>)['type'] == 'symbol',
     );
-    if (openMapTiles) {
-      layers.removeWhere((dynamic l) {
-        final Map<String, dynamic> layer = l as Map<String, dynamic>;
-        if (layer['type'] != 'symbol') return false;
-        final String id = layer['id'] as String;
-        return layer['source-layer'] != 'transportation_name' ||
-            id.contains('path') ||
-            id.contains('minor') ||
-            id.contains('shield') ||
-            id.contains('ref');
-      });
-    }
 
     // 3D buildings, below the labels.
     final bool has3d = layers.any(

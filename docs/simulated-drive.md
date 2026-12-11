@@ -27,9 +27,15 @@ works anywhere.
 | `Vehicle.Speed` | float, km/h | Speedometer, gear shown (P or D) |
 | `Vehicle.Powertrain.CombustionEngine.Speed` | float, rpm | Rev counter |
 | `Vehicle.Powertrain.Transmission.CurrentGear` | int8 | Published; not shown yet |
-| `Vehicle.Body.Lights.DirectionIndicator.Left.IsSignaling` / `.Right.IsSignaling` | boolean | Blinking arrows in the cluster |
+| `Vehicle.Body.Lights.DirectionIndicator.Left.IsSignaling` / `.Right.IsSignaling` | boolean | Blinking arrows |
+| `Vehicle.TraveledDistance` | uint32, m | Trip counter (from the first value seen) |
+| `Vehicle.Powertrain.Range` | uint32, m | Range |
+| `Vehicle.Exterior.AirTemperature` | float, °C | Outside temperature |
 
-These are VSS 6.0 paths, as KUKSA Databroker 0.7.2 loads them by default.
+These are VSS 6.0 paths and types, as KUKSA Databroker 0.7.2 loads them by
+default (its `ListMetadata` call shows them). The values of one update carry
+the same timestamp; the app reports a new position only once latitude and
+longitude with the same new timestamp have both arrived.
 
 ## The route and the drive
 
@@ -40,50 +46,63 @@ computed once with OSRM from OpenStreetMap data (© OpenStreetMap
 contributors, ODbL).
 
 The simulation (`vehicle/lib/src/route_drive.dart`) computes a speed profile
-along the route: at most 45 km/h, slower in bends (at most 1.8 m/s² sideways),
-braking at 1.6 m/s² and speeding up at 1.2 m/s². It brakes to a stop at the
-end of each lap and waits 4 seconds before the next. The route must be a loop
-(end within 20 m of the start). A simple five-speed gearbox gives the engine speed.
+along the route: about 45 km/h on average, varying along the road by about
+±25 %, slower in bends (at most 1.8 m/s² sideways), braking at 1.6 m/s² and
+speeding up at 1.2 m/s². Each lap, about half of the traffic lights at the
+turns are red: the car stops 8 m before the corner for 4 to 14 seconds. It
+also stops at the end of each lap for 4 seconds. An automatic five-speed
+gearbox (shifting later when speeding up hard) gives the engine speed, which
+rises under load and drops when coasting. A seed makes a drive repeatable.
 The car stays on the road because it only ever moves along the route line.
 Its heading is the direction of the road from 15 m behind to 25 m ahead, so
 small kinks in the route line don't swing the heading-up map. A route whose
 end is up to 20 m from its start is closed with a straight line.
 
 The turn signals come on 40 m before each turn (the road turning more than
-45° within 40 m: crossings and corners, not gentle bends) and go off when the
-turn is done: 4 left and 6 right turns per lap. A turn right after the start
-is signalled once the car pulls away from the stop, not before it.
+45° within 40 m: crossings and corners, not gentle bends), stay on while the
+car waits at a red light, and go off when the turn is done: 4 left and 6 right
+turns per lap. A turn right after the start is signalled once the car pulls
+away from the stop, not before it.
 
 ## The camera
 
-The map follows the car heading-up, tilted 58° at zoom 17.2. The feeder
-publishes ten times a second, one `PublishValue` per signal; the app waits
-15 ms after the first change so the signals of one update arrive together.
-Each new position starts a linear camera move (`MapLibreMapController.easeTo`)
-that lasts as long as the gap since the previous one (80 to 300 ms), so the
-camera arrives just as the next position comes in and moves without stops.
+A chase camera (`DriverCamera` in `example/lib/drive.dart`) sits 40 m behind
+the car and 16 m up, looking at the road 50 m ahead, through MapLibre
+Native's free camera (`MapLibreMapController.lookAt`). It stays above the
+street the car drove along, so it doesn't swing through buildings in turns,
+and it shows the street towards the horizon. The car stays at a fixed place
+on screen, which follows from that geometry.
+
+Positions arrive about ten times a second. On every screen frame the camera
+moves on between the last two positions, over the time the last gap took: it
+is one update behind, but never jumps or stops between updates.
+
+Panning, zooming or turning the map stops following; a Follow button brings
+the camera back, and it comes back by itself after 15 seconds without
+gestures (`MapLibreMap.onUserGesture`).
 
 ## The map style while driving
 
 While driving, the demo loads a calmer version of its style (`drivingStyle`
-in `example/lib/drive.dart`): of the labels only the names of larger roads
-stay (no shops, places, house numbers, shields, one-way arrows or footpath
-names), and 3D buildings are added if the style has none (the cluster's dark
-"fiord" style has none). The label filter only applies to OpenMapTiles
-styles. The changed style is built once per style, written to a new
+in `example/lib/drive.dart`): no labels, since MapLibre draws them over 3D
+buildings and from close behind the car they show through walls, and 3D
+buildings added if the style has none (the cluster's dark "fiord" style has
+none). The changed style is built once per style, written to a new
 temporary file with its relative URLs made absolute, and loaded from there;
 if the style cannot be fetched within 10 seconds, the original is used.
 
 ## Running it
 
-Built-in simulation, nothing else needed:
+Built-in simulation, nothing else needed. The cluster is laid out for
+1920x720 and scales to any size; 1440x540 fits a laptop screen:
 
 ```bash
-MAPLIBRE_IVI_DEMO=cluster WIDTH=1920 HEIGHT=720 tools/run-example.sh
+MAPLIBRE_IVI_DEMO=cluster WIDTH=1440 HEIGHT=540 tools/run-example.sh
 ```
 
-In the normal demo, the car button starts and stops following
-(`MAPLIBRE_IVI_DRIVE=1` starts at once).
+In the normal demo, the car button starts and stops driving, with the same
+camera, turn signals and Follow button (`MAPLIBRE_IVI_DRIVE=1` starts at
+once).
 
 Through KUKSA, next to the development container:
 
@@ -93,7 +112,7 @@ podman run -d --name kuksa-databroker \
   ghcr.io/eclipse-kuksa/kuksa-databroker:0.7.2 --insecure
 tools/drive-feeder.sh            # in the container; --time-scale 3 to hurry
 KUKSA_ADDRESS=127.0.0.1:55555 MAPLIBRE_IVI_DEMO=cluster \
-  WIDTH=1920 HEIGHT=720 tools/run-example.sh
+  WIDTH=1440 HEIGHT=540 tools/run-example.sh
 ```
 
 KUKSA's own CLI shows the values:
@@ -110,8 +129,7 @@ revision and how to regenerate).
 
 ## Next
 
-- A view from the driver's seat: MapLibre Native's free camera (eye position
-  and orientation), with the plugin API noted in #10.
+- The current street name in the cluster (from the map data around the car).
 - Check which databroker version and VSS release current AGL images run, and
   read the signals there.
 - CARLA through `ihs_carla_bridge` for a driving simulation with traffic.

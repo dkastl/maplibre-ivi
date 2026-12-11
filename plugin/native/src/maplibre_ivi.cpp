@@ -764,6 +764,20 @@ MLIVI_EXPORT void mlivi_map_ease_to(MlIviMap* m, double latitude,
   });
 }
 
+MLIVI_EXPORT void mlivi_map_look_at(MlIviMap* m, double eye_latitude,
+                                    double eye_longitude, double eye_altitude,
+                                    double target_latitude,
+                                    double target_longitude) {
+  if (m == nullptr) return;
+  m->Post([=] {
+    mln::FreeCameraOptions camera;
+    camera.setLocation(
+        mln::LatLngAltitude{{eye_latitude, eye_longitude}, eye_altitude});
+    camera.lookAtPoint(mln::LatLng{target_latitude, target_longitude});
+    m->map->setFreeCameraOptions(camera);
+  });
+}
+
 MLIVI_EXPORT void mlivi_map_move_by(MlIviMap* m, double dx, double dy) {
   if (m == nullptr) return;
   m->Post([=] { m->map->moveBy({dx, dy}); });

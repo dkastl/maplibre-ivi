@@ -65,8 +65,22 @@ class Bindings {
           >('mlivi_map_set_style_url'),
       jumpTo = lib
           .lookupFunction<
-            Void Function(Pointer<MlIviMap>, Double, Double, Double, Double, Double),
-            void Function(Pointer<MlIviMap>, double, double, double, double, double)
+            Void Function(
+              Pointer<MlIviMap>,
+              Double,
+              Double,
+              Double,
+              Double,
+              Double,
+            ),
+            void Function(
+              Pointer<MlIviMap>,
+              double,
+              double,
+              double,
+              double,
+              double,
+            )
           >('mlivi_map_jump_to'),
       moveBy = lib
           .lookupFunction<
@@ -90,6 +104,26 @@ class Bindings {
           >('mlivi_map_pitch_by'),
       // Newer than the first version: a library built before them still
       // loads; easeTo then jumps, bearingBy does nothing.
+      lookAt = lib.providesSymbol('mlivi_map_look_at')
+          ? lib.lookupFunction<
+              Void Function(
+                Pointer<MlIviMap>,
+                Double,
+                Double,
+                Double,
+                Double,
+                Double,
+              ),
+              void Function(
+                Pointer<MlIviMap>,
+                double,
+                double,
+                double,
+                double,
+                double,
+              )
+            >('mlivi_map_look_at')
+          : null,
       easeTo = lib.providesSymbol('mlivi_map_ease_to')
           ? lib.lookupFunction<
               Void Function(
@@ -142,6 +176,15 @@ class Bindings {
   rotateBy;
   final void Function(Pointer<MlIviMap>, double) pitchBy;
   final void Function(Pointer<MlIviMap>, double) bearingBy;
+  final void Function(
+    Pointer<MlIviMap>,
+    double,
+    double,
+    double,
+    double,
+    double,
+  )?
+  lookAt;
   final void Function(
     Pointer<MlIviMap>,
     double,

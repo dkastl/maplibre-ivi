@@ -80,6 +80,30 @@ class MapLibreMapController {
     );
   }
 
+  /// Places the eye at [eyeLatitude]/[eyeLongitude], [eyeAltitude] metres
+  /// up, looking at a point on the ground: a chase camera close behind a
+  /// vehicle. Returns false (and does nothing) with a library older than
+  /// this call.
+  bool lookAt({
+    required double eyeLatitude,
+    required double eyeLongitude,
+    required double eyeAltitude,
+    required double targetLatitude,
+    required double targetLongitude,
+  }) {
+    final look = Bindings.instance.lookAt;
+    if (!isReady || look == null) return false;
+    look(
+      _map,
+      eyeLatitude,
+      eyeLongitude,
+      eyeAltitude,
+      targetLatitude,
+      targetLongitude,
+    );
+    return true;
+  }
+
   /// Turns the view by [degrees] (positive turns it to the right, like a
   /// higher compass heading).
   void bearingBy(double degrees) {
@@ -99,6 +123,7 @@ class MapLibreMap extends StatefulWidget {
     required this.initialCamera,
     this.cachePath,
     this.controller,
+    this.onUserGesture,
   });
 
   final String styleUrl;
@@ -108,6 +133,10 @@ class MapLibreMap extends StatefulWidget {
   /// map is created.
   final String? cachePath;
   final MapLibreMapController? controller;
+
+  /// Called when the user starts moving the map (drag, pinch, scroll, right
+  /// drag), for example to stop following a vehicle.
+  final VoidCallback? onUserGesture;
 
   @override
   State<MapLibreMap> createState() => _MapLibreMapState();
@@ -212,6 +241,7 @@ class _MapLibreMapState extends State<MapLibreMap> {
   }
 
   void _onScaleStart(ScaleStartDetails d) {
+    widget.onUserGesture?.call();
     _lastScale = 1;
     _lastRotation = 0;
     _lastFocal = d.localFocalPoint;
@@ -230,7 +260,8 @@ class _MapLibreMapState extends State<MapLibreMap> {
       _lastRotation = d.rotation;
       return;
     }
-    if (d.pointerCount >= 2 && (d.scale - 1).abs() < 0.05 &&
+    if (d.pointerCount >= 2 &&
+        (d.scale - 1).abs() < 0.05 &&
         delta.dy.abs() > 2 * delta.dx.abs()) {
       // Two fingers moving up or down together: tilt.
       b.pitchBy(_map, -delta.dy * 0.5);
@@ -256,6 +287,7 @@ class _MapLibreMapState extends State<MapLibreMap> {
   /// right raises the bearing, as MapLibre GL JS does below the centre.
   void _onPointerMove(PointerMoveEvent e) {
     if (_map == nullptr || (e.buttons & kSecondaryMouseButton) == 0) return;
+    widget.onUserGesture?.call();
     final Bindings b = Bindings.instance;
     if (e.delta.dx != 0) b.bearingBy(_map, e.delta.dx * 0.4);
     if (e.delta.dy != 0) b.pitchBy(_map, -e.delta.dy * 0.3);
@@ -263,6 +295,7 @@ class _MapLibreMapState extends State<MapLibreMap> {
 
   void _onPointerSignal(PointerSignalEvent e) {
     if (_map == nullptr || e is! PointerScrollEvent) return;
+    widget.onUserGesture?.call();
     final double scale = math.pow(2, -e.scrollDelta.dy / 300).toDouble();
     Bindings.instance.scaleBy(
       _map,
@@ -278,8 +311,11 @@ class _MapLibreMapState extends State<MapLibreMap> {
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
         final Size size = constraints.biggest;
-        if (_map == nullptr && _error == null && size.width >= 1 &&
-            size.height >= 1 && size.isFinite) {
+        if (_map == nullptr &&
+            _error == null &&
+            size.width >= 1 &&
+            size.height >= 1 &&
+            size.isFinite) {
           _create(size, ratio);
         } else {
           _resize(size, ratio);
