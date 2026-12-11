@@ -33,9 +33,9 @@ works anywhere.
 | `Vehicle.Exterior.AirTemperature` | float, °C | Outside temperature |
 
 These are VSS 6.0 paths and types, as KUKSA Databroker 0.7.2 loads them by
-default (its `ListMetadata` call shows them). The values of one update carry
-the same timestamp; the app reports a new position only once latitude and
-longitude with the same new timestamp have both arrived.
+default (its `ListMetadata` call shows them). The app changes the position
+only when a latitude and a longitude of the same update are in (see the
+camera section below).
 
 ## The route and the drive
 
@@ -80,16 +80,51 @@ and it shows the street towards the horizon. The car stays at a fixed place
 on screen, which follows from that geometry.
 
 Positions arrive ten times a second from the feeder (twenty from the
-built-in drive). On every screen frame the camera moves on between the last
-two positions, over the time the last gap took: it is one update behind, but
-never jumps or stops between updates. Its heading follows the road's with a
-time constant of half a second: the eye sits far behind the car, and small
-steps of the heading would otherwise swing it sideways. The frame ticker runs
-only while the camera still has somewhere to go.
+built-in drive). The camera keeps the track of reported positions and plays
+it back about one and a half updates behind the newest point, so the next
+point is nearly always there already: on every screen frame it moves along
+the track between two reported points and never leaves it. The playback
+times follow the even rhythm of the updates rather than their arrival
+times, which jitter, so the car doesn't speed up and slow down on screen.
+The delay follows the update rate, up to 2 s, so a 1 Hz GNSS works too.
+After a pause of more than 2 s the camera glides from the last point to the
+next over the delay; after a jump of more than 100 m it
+starts afresh without gliding. The camera's
+heading follows the road's, steadier the faster the car goes (time constant
+0.4 s standing, 1 s at 60 km/h): the eye sits far behind the car, and small
+steps of the heading would otherwise swing it sideways. The frame ticker
+runs only while the camera still has somewhere to go.
 
-The feeder publishes each update's position last. The app reports a new
-position once latitude and longitude with the same new timestamp are in, so
-the rest of that update is there too.
+KUKSA Databroker 0.7.2 sends each value in a message of its own, stamped
+when it arrived, and it loses notifications when values arrive at the same
+time: with the feeder publishing all values of an update at once, half of
+the longitudes never reached the app. The feeder therefore publishes one
+value after another, the position last.
+
+The app takes a latitude and a longitude as one position when they come in
+one message (as in the first one after subscribing), or when their
+timestamps are closer than 40 % of the time between updates, at most 50 ms
+(without timestamps on both, their arrival times). It reports that
+position at once; the rest of the update is in by then. A lone latitude or
+longitude, whose other half was lost, is replaced by the next one, never
+paired with an older or newer value: that would put the car up to a metre
+beside the road. Other changes (speed while standing) are reported after
+40 ms with the last complete position. A feeder that sends only the values
+that changed (driving due north, only the latitude) is recognised when at
+least three halves of one kind came in a row, the last alone for 60 ms, and
+the other has not come for a second. A single lone half (its partner lost,
+a slow feeder, the first update after a pause) is never taken alone.
+
+Because the databroker stamps values on arrival, a feeder whose publishes
+take longer than that window (a slow link: more than about 40 ms each at
+10 Hz) gets no positions through; feed from the same machine or network.
+
+Measured with the route drawn on the map (60 s through KUKSA): every
+update arrives, none is off the route, and on screen the route stays within
+about 1 px of the arrow at the car's row. Before these fixes, one update in
+five had a half-updated position and the route moved up to 15 px beside the
+arrow. One glide remains at start-up, when the databroker still holds
+values from an earlier run.
 
 Panning, zooming or turning the map stops following; a Follow button brings
 the camera back, and it comes back by itself after 15 seconds without
