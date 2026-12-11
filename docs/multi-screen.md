@@ -5,7 +5,7 @@ navigation and media, and an instrument cluster behind the steering wheel.
 This page describes how ivi-homescreen drives several displays, what that
 means for the map plugin, and the plan for a two-screen demo (issue #11).
 
-![Cluster demo at 1920x720, rendered on the CPU](images/cluster-1920x720.png)
+![Cluster demo, night theme, rendered on the CPU](images/cluster-night.png)
 
 ## The cluster demo
 
