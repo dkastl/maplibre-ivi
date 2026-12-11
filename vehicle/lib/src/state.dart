@@ -20,6 +20,8 @@ abstract final class VssPath {
       'Vehicle.Powertrain.ElectricMotor.Power'; // kW, int16; < 0 regenerating
   static const String batteryCharge =
       'Vehicle.Powertrain.TractionBattery.StateOfCharge.Displayed'; // %
+  static const String fuelLevel =
+      'Vehicle.Powertrain.FuelSystem.RelativeLevel'; // %, uint8
   static const String airTemperature =
       'Vehicle.Exterior.AirTemperature'; // °C, float
   static const String indicatorLeft =
@@ -64,6 +66,7 @@ abstract final class VssPath {
     powertrainType,
     motorPower,
     batteryCharge,
+    fuelLevel,
   ];
 }
 
@@ -108,6 +111,7 @@ class VehicleState {
     this.powertrain,
     this.motorPower,
     this.batteryCharge,
+    this.fuelLevel,
   });
 
   final double latitude;
@@ -160,6 +164,9 @@ class VehicleState {
   /// Traction battery charge as the driver is shown it, %.
   final double? batteryCharge;
 
+  /// Fuel in the tank, % of a full one.
+  final double? fuelLevel;
+
   /// Electric: said so, or a battery charge reported without a type.
   bool get isElectric =>
       powertrain == Powertrain.electric ||
@@ -184,6 +191,7 @@ class VehicleState {
     Powertrain? powertrain,
     double? motorPower,
     double? batteryCharge,
+    double? fuelLevel,
   }) {
     return VehicleState(
       latitude: latitude ?? this.latitude,
@@ -204,6 +212,7 @@ class VehicleState {
       powertrain: powertrain ?? this.powertrain,
       motorPower: motorPower ?? this.motorPower,
       batteryCharge: batteryCharge ?? this.batteryCharge,
+      fuelLevel: fuelLevel ?? this.fuelLevel,
     );
   }
 
