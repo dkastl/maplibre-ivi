@@ -12,4 +12,4 @@ export 'src/kuksa.dart'
 export 'src/route_drive.dart' show DriveRoute, RouteDrive, RouteStop, StopPoint;
 export 'src/route_guide.dart' show RouteGuide, RouteProgress;
 export 'src/route_line.dart' show RouteLine, RouteMatch, RouteTurn;
-export 'src/state.dart' show VehicleSignals, VehicleState, VssPath;
+export 'src/state.dart' show Powertrain, VehicleSignals, VehicleState, VssPath;

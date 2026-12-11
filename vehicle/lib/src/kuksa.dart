@@ -216,6 +216,12 @@ class KuksaVehicleSignals implements VehicleSignals {
           s = s.copyWith(range: v.uint32 / 1000);
         case VssPath.airTemperature when d != null:
           s = s.copyWith(airTemperature: d);
+        case VssPath.powertrainType when v.hasString():
+          s = s.copyWith(powertrain: Powertrain.fromVss(v.string));
+        case VssPath.motorPower when v.hasInt32():
+          s = s.copyWith(motorPower: v.int32.toDouble());
+        case VssPath.batteryCharge when d != null:
+          s = s.copyWith(batteryCharge: d);
       }
     });
     // A feeder publishes the signals one by one, and messages can go
@@ -416,7 +422,7 @@ class KuksaPublisher {
       (VssPath.longitude, Value(double_18: s.longitude)),
       (VssPath.heading, Value(double_18: s.heading)),
       (VssPath.speed, Value(float: s.speed)),
-      (VssPath.engineSpeed, Value(float: s.engineSpeed)),
+      if (!s.isElectric) (VssPath.engineSpeed, Value(float: s.engineSpeed)),
       (VssPath.gear, Value(int32: s.gear)),
       (VssPath.indicatorLeft, Value(bool_12: s.indicatorLeft)),
       (VssPath.indicatorRight, Value(bool_12: s.indicatorRight)),
@@ -432,6 +438,13 @@ class KuksaPublisher {
         (VssPath.range, Value(uint32: (s.range! * 1000).round())),
       if (s.airTemperature != null)
         (VssPath.airTemperature, Value(float: s.airTemperature)),
+      if (s.motorPower != null)
+        (
+          VssPath.motorPower,
+          Value(int32: s.motorPower!.round().clamp(-32768, 32767)),
+        ),
+      if (s.batteryCharge != null)
+        (VssPath.batteryCharge, Value(float: s.batteryCharge)),
     ];
     // One value after another: KUKSA Databroker 0.7.2 loses notifications
     // when values arrive at the same time (in a test, half of the
@@ -451,6 +464,26 @@ class KuksaPublisher {
     // longitude of an update are in then has the rest of it too.
     bool isPosition((String, Value) e) =>
         e.$1 == VssPath.latitude || e.$1 == VssPath.longitude;
+    // The powertrain type, an attribute: it doesn't change, so sent once
+    // (and again after the databroker was away). A databroker that refuses
+    // it still gets the drive.
+    if (s.powertrain != null &&
+        s.powertrain != _sentPowertrain &&
+        !_powertrainRefused) {
+      try {
+        await send(<(String, Value)>[
+          (VssPath.powertrainType, Value(string: s.powertrain!.vss)),
+        ]);
+        _sentPowertrain = s.powertrain;
+      } on GrpcError catch (e) {
+        if (e.code == StatusCode.unavailable) rethrow;
+        _powertrainRefused = true;
+        stderr.writeln(
+          '[kuksa] the databroker refuses ${VssPath.powertrainType} '
+          '(${e.codeName}); sending the drive without it',
+        );
+      }
+    }
     // The stop request (overlay) only while the databroker has it, so a
     // databroker without the overlay still gets the drive.
     if (!_overlayMissing && s.stopRequested != _sentRequest) {
@@ -472,11 +505,17 @@ class KuksaPublisher {
       await send(values.where((e) => !isPosition(e)));
       await send(values.where(isPosition));
     } on GrpcError catch (e) {
-      // The databroker may restart and lose the request: send it again.
-      if (e.code == StatusCode.unavailable) _sentRequest = null;
+      // The databroker may restart and lose these: send them again.
+      if (e.code == StatusCode.unavailable) {
+        _sentRequest = null;
+        _sentPowertrain = null;
+      }
       rethrow;
     }
   }
+
+  Powertrain? _sentPowertrain;
+  bool _powertrainRefused = false;
 
   bool _overlayMissing = false;
   bool? _sentRequest;

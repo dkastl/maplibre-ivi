@@ -1,6 +1,8 @@
 // Instrument cluster demo: the map fills a wide 1920x720 cluster panel
 // (scaled to fit other sizes, which also scales the map image), with two
-// round gauges on darkened sides and a bar of trip data on top.
+// round gauges on darkened sides and a bar of trip data on top. For an
+// electric vehicle the left gauge shows the motor's power instead of the
+// engine speed, and the bar the battery instead of the tank.
 //
 // Everything shown comes from the vehicle signals (drive.dart):
 // a KUKSA.val databroker, or a simulated drive inside the app.
@@ -33,6 +35,7 @@ const Color _background = Color(0xFF000000);
 const Color _scale = Color(0xFFE8E8E8);
 const Color _dim = Color(0xFF8A8F98);
 const Color _accent = Color(0xFFE53935);
+const Color _charge = Color(0xFF3DDC84); // regeneration: charging
 
 class ClusterApp extends StatelessWidget {
   const ClusterApp({super.key});
@@ -84,6 +87,9 @@ class _ClusterPageState extends State<ClusterPage> {
   // the shown text changes.
   final ValueNotifier<double> _speed = ValueNotifier<double>(0); // km/h
   final ValueNotifier<double> _rpm = ValueNotifier<double>(800);
+  final ValueNotifier<double> _power = ValueNotifier<double>(0); // kW
+  final ValueNotifier<bool> _electric = ValueNotifier<bool>(false);
+  final ValueNotifier<int?> _battery = ValueNotifier<int?>(null); // %
   final ValueNotifier<bool> _left = ValueNotifier<bool>(false);
   final ValueNotifier<bool> _right = ValueNotifier<bool>(false);
   final ValueNotifier<int?> _range = ValueNotifier<int?>(null); // km
@@ -171,6 +177,9 @@ class _ClusterPageState extends State<ClusterPage> {
   void _onState(VehicleState s) {
     _speed.value = s.speed;
     _rpm.value = s.engineSpeed;
+    _electric.value = s.isElectric;
+    if (s.motorPower != null) _power.value = s.motorPower!;
+    if (s.batteryCharge != null) _battery.value = s.batteryCharge!.round();
     // Hazard lights: both arrows, blinking together.
     _left.value = s.indicatorLeft || s.hazard;
     _right.value = s.indicatorRight || s.hazard;
@@ -223,6 +232,9 @@ class _ClusterPageState extends State<ClusterPage> {
     for (final ChangeNotifier n in <ChangeNotifier>[
       _speed,
       _rpm,
+      _power,
+      _electric,
+      _battery,
       _left,
       _right,
       _range,
@@ -272,19 +284,37 @@ class _ClusterPageState extends State<ClusterPage> {
           top: (720 - gauge) / 2,
           width: gauge,
           height: gauge,
-          child: _scaled(
-            _Gauge(
-              value: _rpm,
-              scale: 0.001,
-              max: 8,
-              step: 1,
-              redFrom: 6.5,
-              label: '1/min × 1000',
-              centre: ValueListenableBuilder<double>(
+          child: ValueListenableBuilder<bool>(
+            valueListenable: _electric,
+            builder: (_, bool electric, _) {
+              final Widget gear = ValueListenableBuilder<double>(
                 valueListenable: _speed,
                 builder: (_, double speed, _) => _Gear(speed: speed),
-              ),
-            ),
+              );
+              // Electric: the motor's power, kW; below zero (green) it
+              // brakes and charges the battery.
+              return _scaled(
+                electric
+                    ? _Gauge(
+                        value: _power,
+                        min: -150,
+                        max: 250,
+                        step: 50,
+                        chargeTo: 0,
+                        label: 'kW',
+                        centre: gear,
+                      )
+                    : _Gauge(
+                        value: _rpm,
+                        scale: 0.001,
+                        max: 8,
+                        step: 1,
+                        redFrom: 6.5,
+                        label: '1/min × 1000',
+                        centre: gear,
+                      ),
+              );
+            },
           ),
         ),
         Positioned(
@@ -308,7 +338,13 @@ class _ClusterPageState extends State<ClusterPage> {
           left: 600,
           right: 600,
           top: 22,
-          child: _TopBar(range: _range, trip: _trip, temperature: _temperature),
+          child: _TopBar(
+            range: _range,
+            trip: _trip,
+            temperature: _temperature,
+            electric: _electric,
+            battery: _battery,
+          ),
         ),
         Positioned(
           left: 0,
@@ -407,13 +443,19 @@ class _Gauge extends StatelessWidget {
     required this.step,
     required this.centre,
     this.scale = 1,
+    this.min = 0,
     this.redFrom,
+    this.chargeTo,
     this.label,
   });
 
   final ValueListenable<double> value;
   final double scale;
+  final double min;
   final double max;
+
+  /// A green zone from [min] up to this: charging, in a power gauge.
+  final double? chargeTo;
   final double step;
   final double? redFrom;
   final String? label;
@@ -427,16 +469,23 @@ class _Gauge extends StatelessWidget {
         RepaintBoundary(
           child: CustomPaint(
             painter: _ScalePainter(
+              min: min,
               max: max,
               step: step,
               redFrom: redFrom,
+              chargeTo: chargeTo,
               label: label,
             ),
           ),
         ),
         RepaintBoundary(
           child: CustomPaint(
-            painter: _NeedlePainter(value: value, scale: scale, max: max),
+            painter: _NeedlePainter(
+              value: value,
+              scale: scale,
+              min: min,
+              max: max,
+            ),
           ),
         ),
         Center(child: RepaintBoundary(child: centre)),
@@ -448,26 +497,30 @@ class _Gauge extends StatelessWidget {
 const double _gaugeStart = math.pi * 5 / 6; // 150°, lower left
 const double _gaugeSweep = math.pi * 4 / 3; // 240°, clockwise
 
-double _gaugeAngle(double v, double max) =>
-    _gaugeStart + _gaugeSweep * (v.clamp(0, max) / max);
+double _gaugeAngle(double v, double min, double max) =>
+    _gaugeStart + _gaugeSweep * ((v.clamp(min, max) - min) / (max - min));
 
 double _gaugeRadius(Size size) => size.shortestSide / 2 - 10;
 
 /// The fixed part: ring, red zone, ticks, numbers and unit.
 class _ScalePainter extends CustomPainter {
   _ScalePainter({
+    required this.min,
     required this.max,
     required this.step,
     this.redFrom,
+    this.chargeTo,
     this.label,
   });
 
+  final double min;
   final double max;
   final double step;
   final double? redFrom;
+  final double? chargeTo;
   final String? label;
 
-  double _angle(double v) => _gaugeAngle(v, max);
+  double _angle(double v) => _gaugeAngle(v, min, max);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -497,12 +550,24 @@ class _ScalePainter extends CustomPainter {
           ..strokeWidth = 40,
       );
     }
+    if (chargeTo != null) {
+      canvas.drawArc(
+        Rect.fromCircle(center: c, radius: r - 22),
+        _angle(min),
+        _angle(chargeTo!) - _angle(min),
+        false,
+        Paint()
+          ..color = _charge.withValues(alpha: 0.75)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 40,
+      );
+    }
 
     // Ticks and numbers.
     const int minorPerStep = 4;
-    final int ticks = (max / step * minorPerStep).round();
+    final int ticks = ((max - min) / step * minorPerStep).round();
     for (int i = 0; i <= ticks; i++) {
-      final double v = i * step / minorPerStep;
+      final double v = min + i * step / minorPerStep;
       final double a = _angle(v);
       final bool major = i % minorPerStep == 0;
       final Offset dir = Offset(math.cos(a), math.sin(a));
@@ -518,7 +583,11 @@ class _ScalePainter extends CustomPainter {
           text: TextSpan(
             text: v.round().toString(),
             style: TextStyle(
-              color: redFrom != null && v >= redFrom! ? _accent : _scale,
+              color: redFrom != null && v >= redFrom!
+                  ? _accent
+                  : chargeTo != null && v < chargeTo!
+                  ? _charge
+                  : _scale,
               fontSize: 40,
               fontWeight: FontWeight.w500,
             ),
@@ -558,6 +627,8 @@ class _ScalePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_ScalePainter old) =>
+      old.min != min ||
+      old.chargeTo != chargeTo ||
       old.max != max ||
       old.step != step ||
       old.redFrom != redFrom ||
@@ -566,18 +637,23 @@ class _ScalePainter extends CustomPainter {
 
 /// The moving part: the needle, from the inner circle outwards.
 class _NeedlePainter extends CustomPainter {
-  _NeedlePainter({required this.value, required this.scale, required this.max})
-    : super(repaint: value);
+  _NeedlePainter({
+    required this.value,
+    required this.scale,
+    required this.min,
+    required this.max,
+  }) : super(repaint: value);
 
   final ValueListenable<double> value;
   final double scale;
+  final double min;
   final double max;
 
   @override
   void paint(Canvas canvas, Size size) {
     final Offset c = size.center(Offset.zero);
     final double r = _gaugeRadius(size);
-    final double a = _gaugeAngle(value.value * scale, max);
+    final double a = _gaugeAngle(value.value * scale, min, max);
     final Offset dir = Offset(math.cos(a), math.sin(a));
     canvas.drawLine(
       c + dir * (r * 0.42),
@@ -591,7 +667,10 @@ class _NeedlePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_NeedlePainter old) =>
-      old.value != value || old.scale != scale || old.max != max;
+      old.value != value ||
+      old.scale != scale ||
+      old.min != min ||
+      old.max != max;
 }
 
 class _Speed extends StatelessWidget {
@@ -644,17 +723,22 @@ class _Gear extends StatelessWidget {
   }
 }
 
-/// Range, trip, time and outside temperature, from the vehicle signals.
+/// Range, trip, time and outside temperature, from the vehicle signals;
+/// for an electric vehicle the battery's charge as well.
 class _TopBar extends StatefulWidget {
   const _TopBar({
     required this.range,
     required this.trip,
     required this.temperature,
+    required this.electric,
+    required this.battery,
   });
 
   final ValueListenable<int?> range;
   final ValueListenable<double?> trip;
   final ValueListenable<int?> temperature;
+  final ValueListenable<bool> electric;
+  final ValueListenable<int?> battery;
 
   @override
   State<_TopBar> createState() => _TopBarState();
@@ -681,6 +765,22 @@ class _TopBarState extends State<_TopBar> {
 
   static const TextStyle _style = TextStyle(color: _scale, fontSize: 28);
 
+  /// A battery icon filled to [percent], in steps of an eighth.
+  static IconData _batteryIcon(int? percent) {
+    const List<IconData> bars = <IconData>[
+      Icons.battery_0_bar,
+      Icons.battery_1_bar,
+      Icons.battery_2_bar,
+      Icons.battery_3_bar,
+      Icons.battery_4_bar,
+      Icons.battery_5_bar,
+      Icons.battery_6_bar,
+      Icons.battery_full,
+    ];
+    if (percent == null) return Icons.battery_unknown;
+    return bars[(percent / 100 * 7).round().clamp(0, 7)];
+  }
+
   Widget _item<T>(
     IconData icon,
     ValueListenable<T?> value,
@@ -704,10 +804,27 @@ class _TopBarState extends State<_TopBar> {
     final String time =
         '${_now.hour.toString().padLeft(2, '0')}:'
         '${_now.minute.toString().padLeft(2, '0')}';
+    return ValueListenableBuilder<bool>(
+      valueListenable: widget.electric,
+      builder: (_, bool electric, _) => _row(time, electric),
+    );
+  }
+
+  Widget _row(String time, bool electric) {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceEvenly,
       children: <Widget>[
-        _item<int>(Icons.local_gas_station, widget.range, (int v) => '$v km'),
+        if (electric)
+          ValueListenableBuilder<int?>(
+            valueListenable: widget.battery,
+            builder: (_, int? v, _) =>
+                _item<int>(_batteryIcon(v), widget.battery, (int v) => '$v %'),
+          ),
+        _item<int>(
+          electric ? Icons.ev_station : Icons.local_gas_station,
+          widget.range,
+          (int v) => '$v km',
+        ),
         _item<double>(
           Icons.route,
           widget.trip,

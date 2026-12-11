@@ -185,6 +185,7 @@ class RouteDrive implements VehicleSignals {
     this.requestChance = 0.7,
     this.waitingChance = 0.5,
     this.hazardAtStops = false,
+    this.electric = false,
     int seed = 7,
   }) : _random = math.Random(seed) {
     _prepare();
@@ -213,6 +214,17 @@ class RouteDrive implements VehicleSignals {
   /// Hazard lights on while standing at a stop.
   final bool hazardAtStops;
 
+  /// An electric bus: motor power instead of engine speed, one gear, a
+  /// traction battery instead of a tank. A small city bus, about 9 m and
+  /// 11 t laden, with a 250 kW motor and a 200 kWh battery.
+  final bool electric;
+
+  static const double _mass = 11000; // kg
+  static const double _maxPower = 250; // kW, the motor
+  static const double _maxRegen = -150; // kW, braking into the battery
+  static const double _battery = 200; // kWh
+  static const double _chargeStart = 82; // %
+  static const double _auxiliary = 4; // kW: air conditioning, doors, lights
   /// Seconds after stopping until the doors are open, and before leaving
   /// that they are closed again.
   static const double doorsOpenAfter = 1.5;
@@ -259,6 +271,8 @@ class RouteDrive implements VehicleSignals {
   double _a = 0; // m/s², the last change of speed
   int _gear = 0;
   double _rpm = 750;
+  double _power = 0; // kW, the motor's
+  double _used = 0; // kWh from the battery since the start
   bool _atLight = false; // standing at a red light (not at a stop)
   double _dwell = 0; // seconds standing at the current stop, all told
   double? _busStopAt; // the route stop the bus stands at or left last, m
@@ -447,13 +461,17 @@ class RouteDrive implements VehicleSignals {
     // The doors open: whoever pressed the button is getting off.
     if (_doorsOpen) _requested = false;
     if (dt > 0) _a = (_v - before) / dt;
-    _updateEngine(_v * 3.6);
+    _updateEngine(_v * 3.6, dt);
     return _stateAt(_s, _v);
   }
 
   /// Gear and engine speed for [kmh]: changes state, so only [advance] calls
   /// it (the [current] getter must not).
-  void _updateEngine(double kmh) {
+  void _updateEngine(double kmh, double dt) {
+    if (electric) {
+      _updateMotor(kmh / 3.6, dt);
+      return;
+    }
     // An automatic gearbox: shifts up at the top of a gear's band, later
     // when speeding up hard, and down a little below it, so it doesn't hunt.
     const List<double> upAt = <double>[0, 18, 32, 46, 62, 999];
@@ -480,6 +498,24 @@ class RouteDrive implements VehicleSignals {
             900 + kmh * rpmPerKmh[_gear] + load + _random.nextDouble() * 40,
           );
   }
+
+  /// Motor power for speed [v] (m/s) and the last acceleration: what the
+  /// wheels need (accelerating, rolling, air) through the drive's losses,
+  /// or what braking gives back. Changes state; only [advance] calls it.
+  void _updateMotor(double v, double dt) {
+    _gear = v < 0.15 ? 0 : 1;
+    _rpm = 0;
+    final double force = _mass * _a + 0.007 * _mass * 9.81 + 2.7 * v * v;
+    final double wheels = force * v / 1000; // kW
+    _power = v < 0.15
+        ? 0
+        : wheels > 0
+        ? math.min(wheels / 0.88, _maxPower)
+        : math.max(wheels * 0.65, _maxRegen);
+    _used += (_power + _auxiliary) * dt / 3600;
+  }
+
+  double get _charge => (_chargeStart - _used / _battery * 100).clamp(0, 100);
 
   /// Decides which traffic lights at the turns are red this lap, and for
   /// how long: the car stops 8 m before the corner. It also stops at each
@@ -575,8 +611,14 @@ class RouteDrive implements VehicleSignals {
       doorRearOpen: _doorsOpen,
       stopRequested: _requested,
       traveledDistance: _odometerStart + _trip,
-      range: math.max(0, _fullRange - 40 - _trip * 1.15),
+      // Electric: what the charge left goes at about 1.1 kWh/km.
+      range: electric
+          ? _charge / 100 * _battery / 1.1
+          : math.max(0, _fullRange - 40 - _trip * 1.15),
       airTemperature: 8,
+      powertrain: electric ? Powertrain.electric : Powertrain.combustion,
+      motorPower: electric ? _power : null,
+      batteryCharge: electric ? _charge : null,
     );
   }
 

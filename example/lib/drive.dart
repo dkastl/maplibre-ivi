@@ -46,6 +46,7 @@ Future<VehicleSignals> openVehicleSignals([DriveRoute? route]) async {
   return RouteDrive(
     route ?? await loadDriveRoute(),
     hazardAtStops: Platform.environment['MAPLIBRE_IVI_HAZARD_AT_STOPS'] == '1',
+    electric: Platform.environment['MAPLIBRE_IVI_ELECTRIC'] == '1',
   );
 }
 
