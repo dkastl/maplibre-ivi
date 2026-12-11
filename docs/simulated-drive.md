@@ -84,9 +84,11 @@ Like a navigation app, the camera adapts to the drive. In town (up to
 is closer and lower (0.8 times those distances); towards 70 km/h it pulls
 back and up to 1.4 times, showing more of the road and the skyline. All
 three distances change by one factor, so the car stays at the same place on
-screen. The change is slow: it comes closer within about 1.5 s and pulls
-back over about 4 s, so it never feels jumpy. Over KUKSA the same works with
-the speed and turn signals of any feeder.
+screen. The change is gradual: it starts closing in at once and is close
+within a few seconds, and it pulls back more slowly, so it never feels
+jumpy. Over KUKSA it uses the speed and turn signals of any feeder; a turn
+counts as going on for 1.5 s after the signal goes off, so a feeder that
+sends the blinking lamp rather than a steady signal works too.
 
 Positions arrive ten times a second from the feeder (twenty from the
 built-in drive). The camera keeps the track of reported positions and plays

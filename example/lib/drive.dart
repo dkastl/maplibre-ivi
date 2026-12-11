@@ -98,6 +98,7 @@ class DriverCamera {
   int _generation = -1; // the map the camera was placed on
   double? _heading; // the camera's own heading, smoothed over time
   double? _distance; // the distance factor, smoothed over time
+  double _turnUntilMs = -1e9; // a turn signal was on until shortly before
   Duration _lastFrame = Duration.zero;
 
   void _wake() {
@@ -233,7 +234,10 @@ class DriverCamera {
     if (dh > 180) dh -= 360;
     _heading = ((_heading ?? s.heading) + dh * (1 - math.exp(-dt / tau))) % 360;
     // The distance factor: from closest at 20 km/h to farthest at 70.
-    final bool turning = s.indicatorLeft || s.indicatorRight;
+    // A feeder may send the lamp's on/off rather than a steady signal:
+    // count a turn as going on for 1.5 s after the signal goes off.
+    if (s.indicatorLeft || s.indicatorRight) _turnUntilMs = _nowMs + 1500;
+    final bool turning = _nowMs < _turnUntilMs;
     final double target = turning
         ? closest
         : closest +
@@ -262,7 +266,7 @@ class DriverCamera {
       targetLatitude: lookLat,
       targetLongitude: lookLon,
     );
-    // An older native library: the plain camera.
+    // An older native library: the plain camera, at a fixed distance.
     if (!done) controller.jumpTo(followCamera(s.copyWith(heading: _heading)));
   }
 }
