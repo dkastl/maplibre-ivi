@@ -297,8 +297,8 @@ class _ClusterPageState extends State<ClusterPage> {
                 electric
                     ? _Gauge(
                         value: _power,
-                        min: -100,
-                        max: 200,
+                        min: -150,
+                        max: 250,
                         step: 50,
                         chargeTo: 0,
                         label: 'kW',
@@ -765,6 +765,22 @@ class _TopBarState extends State<_TopBar> {
 
   static const TextStyle _style = TextStyle(color: _scale, fontSize: 28);
 
+  /// A battery icon filled to [percent], in steps of an eighth.
+  static IconData _batteryIcon(int? percent) {
+    const List<IconData> bars = <IconData>[
+      Icons.battery_0_bar,
+      Icons.battery_1_bar,
+      Icons.battery_2_bar,
+      Icons.battery_3_bar,
+      Icons.battery_4_bar,
+      Icons.battery_5_bar,
+      Icons.battery_6_bar,
+      Icons.battery_full,
+    ];
+    if (percent == null) return Icons.battery_unknown;
+    return bars[(percent / 100 * 7).round().clamp(0, 7)];
+  }
+
   Widget _item<T>(
     IconData icon,
     ValueListenable<T?> value,
@@ -799,7 +815,11 @@ class _TopBarState extends State<_TopBar> {
       mainAxisAlignment: MainAxisAlignment.spaceEvenly,
       children: <Widget>[
         if (electric)
-          _item<int>(Icons.battery_5_bar, widget.battery, (int v) => '$v %'),
+          ValueListenableBuilder<int?>(
+            valueListenable: widget.battery,
+            builder: (_, int? v, _) =>
+                _item<int>(_batteryIcon(v), widget.battery, (int v) => '$v %'),
+          ),
         _item<int>(
           electric ? Icons.ev_station : Icons.local_gas_station,
           widget.range,

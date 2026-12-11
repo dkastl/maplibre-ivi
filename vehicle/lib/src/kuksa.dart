@@ -438,10 +438,6 @@ class KuksaPublisher {
         (VssPath.range, Value(uint32: (s.range! * 1000).round())),
       if (s.airTemperature != null)
         (VssPath.airTemperature, Value(float: s.airTemperature)),
-      // An attribute: it doesn't change, so sent once (and again after
-      // the databroker was away).
-      if (s.powertrain != null && s.powertrain != _sentPowertrain)
-        (VssPath.powertrainType, Value(string: s.powertrain!.vss)),
       if (s.motorPower != null)
         (
           VssPath.motorPower,
@@ -468,6 +464,26 @@ class KuksaPublisher {
     // longitude of an update are in then has the rest of it too.
     bool isPosition((String, Value) e) =>
         e.$1 == VssPath.latitude || e.$1 == VssPath.longitude;
+    // The powertrain type, an attribute: it doesn't change, so sent once
+    // (and again after the databroker was away). A databroker that refuses
+    // it still gets the drive.
+    if (s.powertrain != null &&
+        s.powertrain != _sentPowertrain &&
+        !_powertrainRefused) {
+      try {
+        await send(<(String, Value)>[
+          (VssPath.powertrainType, Value(string: s.powertrain!.vss)),
+        ]);
+        _sentPowertrain = s.powertrain;
+      } on GrpcError catch (e) {
+        if (e.code == StatusCode.unavailable) rethrow;
+        _powertrainRefused = true;
+        stderr.writeln(
+          '[kuksa] the databroker refuses ${VssPath.powertrainType} '
+          '(${e.codeName}); sending the drive without it',
+        );
+      }
+    }
     // The stop request (overlay) only while the databroker has it, so a
     // databroker without the overlay still gets the drive.
     if (!_overlayMissing && s.stopRequested != _sentRequest) {
@@ -488,7 +504,6 @@ class KuksaPublisher {
     try {
       await send(values.where((e) => !isPosition(e)));
       await send(values.where(isPosition));
-      _sentPowertrain = s.powertrain;
     } on GrpcError catch (e) {
       // The databroker may restart and lose these: send them again.
       if (e.code == StatusCode.unavailable) {
@@ -500,6 +515,7 @@ class KuksaPublisher {
   }
 
   Powertrain? _sentPowertrain;
+  bool _powertrainRefused = false;
 
   bool _overlayMissing = false;
   bool? _sentRequest;

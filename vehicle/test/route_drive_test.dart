@@ -212,6 +212,11 @@ void main() {
       '${last.batteryCharge!.toStringAsFixed(1)} %',
     );
     expect(most, inInclusiveRange(80, 250), reason: 'pulling away');
+    // Full power only now and then, not all the way.
+    final int atFull = lap
+        .where((VehicleState s) => s.motorPower! >= 249.5)
+        .length;
+    expect(atFull, lessThan(lap.length ~/ 10));
     expect(least, inInclusiveRange(-150, -20), reason: 'braking charges');
     // A 6.6 km lap of a city bus: a few kWh of 200, so 1 to 5 %.
     final double usedPercent = first.batteryCharge! - last.batteryCharge!;

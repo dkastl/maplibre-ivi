@@ -83,7 +83,7 @@ decides from `Vehicle.Powertrain.Type`: ELECTRIC, or a battery charge
 reported without a type, gives the electric cluster.
 
 - **Power instead of engine speed.** The left gauge shows the motor's
-  power from −100 to 200 kW. Below zero, in green, the motor brakes the bus
+  power from −150 to 250 kW. Below zero, in green, the motor brakes the bus
   and charges the battery (regeneration).
 - **Battery instead of tank.** The top bar shows the battery's charge and
   the range, with a charging-station icon.
