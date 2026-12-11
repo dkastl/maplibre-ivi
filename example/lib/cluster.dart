@@ -93,10 +93,17 @@ class _ClusterPageState extends State<ClusterPage> {
   }
 
   Future<void> _start() async {
-    final DriveRoute route;
+    // Without the route file the cluster still follows the vehicle over
+    // KUKSA, just without the route.
+    final DriveRoute? route = await loadDriveRoute().then<DriveRoute?>(
+      (DriveRoute r) => r,
+      onError: (Object e) {
+        debugPrint('no route: $e');
+        return null;
+      },
+    );
     final VehicleSignals signals;
     try {
-      route = await loadDriveRoute();
       signals = await openVehicleSignals(route);
     } catch (e) {
       debugPrint('no vehicle signals: $e');
@@ -106,8 +113,10 @@ class _ClusterPageState extends State<ClusterPage> {
       await signals.close();
       return;
     }
-    _guide = RouteGuide(route);
-    _routeView = RouteView(_controller, route);
+    if (route != null) {
+      _guide = RouteGuide(route);
+      _routeView = RouteView(_controller, route);
+    }
     _signals = signals;
     _sub = signals.states.listen(_onState);
   }
@@ -142,7 +151,7 @@ class _ClusterPageState extends State<ClusterPage> {
     if (s.airTemperature != null)
       _temperature.value = s.airTemperature!.round();
     final RouteProgress? p = _guide?.update(s);
-    _progress.value = p;
+    if (!GuidancePanel.sameShown(_progress.value, p)) _progress.value = p;
     _routeView?.update(p);
     // Close in before a turn of the route, like for a turn signal.
     _camera.turnAhead =

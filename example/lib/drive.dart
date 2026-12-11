@@ -29,13 +29,13 @@ Future<DriveRoute> loadDriveRoute() async =>
     DriveRoute.fromGeoJson(await rootBundle.loadString(driveRouteAsset));
 
 /// The vehicle signal source for this run; see the file comment. The
-/// built-in drive drives [route].
-Future<VehicleSignals> openVehicleSignals(DriveRoute route) async {
+/// built-in drive drives [route], loaded if not given.
+Future<VehicleSignals> openVehicleSignals([DriveRoute? route]) async {
   final String? address = Platform.environment['KUKSA_ADDRESS'];
   if (address != null && address.isNotEmpty) {
     return KuksaVehicleSignals(address);
   }
-  return RouteDrive(route);
+  return RouteDrive(route ?? await loadDriveRoute());
 }
 
 /// A chase camera close behind the vehicle, moved on every screen frame.

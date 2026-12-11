@@ -172,7 +172,7 @@ class RouteView {
     final bool name = !off && p.toStop != null && p.toStop! < nameWithin;
     final bool lineChanged =
         (along == null) != (_sentAlong == null) ||
-        (along != null && (along - _sentAlong!) % route.line.length > 20);
+        (along != null && _ahead(along, _sentAlong!) > 20);
     // Sent at most once per change, also if the library can't take it.
     if (newMap || lineChanged) {
       _send(_aheadSource, _aheadData(along));
@@ -184,6 +184,13 @@ class RouteView {
       _sentName = name;
     }
     _sentGeneration = controller.generation;
+  }
+
+  /// Metres from [from] forward to [to] round the loop; a small step back
+  /// (position jitter while standing) counts as none.
+  double _ahead(double to, double from) {
+    final double d = (to - from) % route.line.length;
+    return d > route.line.length - 50 ? 0 : d;
   }
 
   bool _send(String source, Map<String, dynamic> data) =>
@@ -340,6 +347,20 @@ class GuidancePanel extends StatelessWidget {
 
   final ValueListenable<RouteProgress?> progress;
   final double turnWithin;
+
+  /// Whether the panel would look the same for [a] and [b], so it need not
+  /// rebuild for every position.
+  static bool sameShown(RouteProgress? a, RouteProgress? b) {
+    bool off(RouteProgress? p) =>
+        p == null || p.offRoute > RouteGuide.offRouteAfter;
+    if (off(a) || off(b)) return off(a) == off(b);
+    String? metres(double? m) => m == null ? null : _distance(m);
+    return identical(a!.nextTurn, b!.nextTurn) &&
+        metres(a.toTurn) == metres(b.toTurn) &&
+        a.nextStopIndex == b.nextStopIndex &&
+        metres(a.toStop) == metres(b.toStop) &&
+        a.atStop == b.atStop;
+  }
 
   static const Color _chip = Color(0xCC12161E);
   static const Color _text = Color(0xFFF2F4F8);

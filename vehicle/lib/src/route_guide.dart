@@ -61,9 +61,6 @@ class RouteGuide {
   /// sign.
   static const double _stopPassedAfter = 12;
 
-  /// A turn stays the next one until the corner is this far behind.
-  static const double _turnPassedAfter = 10;
-
   double? _along;
 
   RouteLine get _line => route.line;
@@ -98,14 +95,15 @@ class RouteGuide {
       return best;
     }
 
-    final (int, double)? turn = next(
-      turns.map((RouteTurn t) => t.corner),
-      _turnPassedAfter,
+    // A turn just passed is not shown any more: the next one is.
+    final (int, double)? turn = next(turns.map((RouteTurn t) => t.corner), 0);
+    // A stop stays the next one while the vehicle stands at it a little
+    // past the sign; once it drives on, the following stop is next.
+    final Iterable<double> stopPlaces = route.stops.map(
+      (RouteStop r) => r.along,
     );
-    final (int, double)? stop = next(
-      route.stops.map((RouteStop r) => r.along),
-      _stopPassedAfter,
-    );
+    (int, double)? stop = next(stopPlaces, _stopPassedAfter);
+    if (stop != null && stop.$2 < 0 && s.speed >= 3) stop = next(stopPlaces, 0);
     final double? toStop = stop == null ? null : stop.$2.clamp(0.0, length);
     return RouteProgress(
       along: m.along,
