@@ -182,12 +182,14 @@ class RouteDrive implements VehicleSignals {
     this.tick = const Duration(milliseconds: 50),
     this.timeScale = 1,
     this.redLightChance = 0.5,
-    this.requestChance = 0.7,
-    this.waitingChance = 0.5,
+    double requestChance = 0.7,
+    double waitingChance = 0.5,
     this.hazardAtStops = false,
     this.electric = false,
     int seed = 7,
-  }) : _random = math.Random(seed) {
+  }) : _requestChance = requestChance,
+       _waitingChance = waitingChance,
+       _random = math.Random(seed) {
     _prepare();
     _newLap();
   }
@@ -207,17 +209,49 @@ class RouteDrive implements VehicleSignals {
   final double redLightChance;
 
   /// The chance, at each stop and lap, that a passenger asks to get off
-  /// there, and that people wait there to get on.
-  final double requestChance;
-  final double waitingChance;
+  /// there, and that people wait there to get on; see [setStopChances].
+  double get requestChance => _requestChance;
+  double get waitingChance => _waitingChance;
+  double _requestChance;
+  double _waitingChance;
+
+  /// Changes the stop chances while driving (another demo mode) and decides
+  /// the stops ahead again: a car passes them all, a bus stops where
+  /// someone gets off or on. A stop the vehicle stands at, the traffic
+  /// lights, and a stop too close to brake for comfortably stay as they
+  /// are.
+  void setStopChances({required double request, required double waiting}) {
+    if (request == _requestChance && waiting == _waitingChance) return;
+    _requestChance = request;
+    _waitingChance = waiting;
+    final double s = _s;
+    // Decided again: the stops it can still brake for within its limit,
+    // with 15 m to spare. Nearer ones stay as they were, unless nobody is
+    // aboard to get off or waiting to get on (a car): stopping less never
+    // brakes harder.
+    final double reach = s + _v * _v / (2 * maxBrake) + 15;
+    final double from = request == 0 && waiting == 0 ? s : reach;
+    _stops.removeWhere(((double, double, bool) st) => !st.$3 && st.$1 > from);
+    _presses.removeWhere((double p) => p > from);
+    // Nobody in a car presses the stop button.
+    if (request == 0 && !_atBusStop) _requested = false;
+    double previous = reach;
+    for (final RouteStop stop in route.stops) {
+      if (stop.along < reach || !_servesStop(stop)) continue;
+      if (_decide(stop, previous)) _stops.add((stop.along, stopDwell, false));
+      previous = stop.along;
+    }
+    _sortStops();
+  }
 
   /// Hazard lights on while standing at a stop.
-  final bool hazardAtStops;
+  bool hazardAtStops;
 
   /// An electric bus: motor power instead of engine speed, one gear, a
   /// traction battery instead of a tank. A small city bus, about 9 m and
-  /// 11 t laden, with a 250 kW motor and a 200 kWh battery.
-  final bool electric;
+  /// 11 t laden, with a 250 kW motor and a 200 kWh battery. It can change
+  /// while driving (another demo mode).
+  bool electric;
 
   static const double _mass = 11000; // kg
   static const double _maxPower = 250; // kW, the motor
@@ -525,24 +559,10 @@ class RouteDrive implements VehicleSignals {
     _presses.clear();
     double previous = 0; // where the last stop (or the lap) began
     for (final RouteStop stop in route.stops) {
-      if (stop.along < 60 || stop.along > _length - 30) continue;
-      final bool request = _random.nextDouble() < requestChance;
-      final bool waiting = _random.nextDouble() < waitingChance;
-      if (request) {
-        // Pressed somewhere after the last stop (never before it, or its
-        // doors would end this request), up to 80 m before this one.
-        final double first = previous + 20;
-        final double last = math.max(first, stop.along - 80);
-        _presses.add(
-          math.min(
-            first + _random.nextDouble() * (last - first),
-            stop.along - 10,
-          ),
-        );
-      }
-      previous = stop.along;
+      if (!_servesStop(stop)) continue;
       // Nobody to get off or on: the bus passes.
-      if (request || waiting) _stops.add((stop.along, stopDwell, false));
+      if (_decide(stop, previous)) _stops.add((stop.along, stopDwell, false));
+      previous = stop.along;
     }
     for (final (double from, double _, bool _) in _turns) {
       final double corner = from + 40;
@@ -554,11 +574,38 @@ class RouteDrive implements VehicleSignals {
         _stops.add((corner - 8, 4 + _random.nextDouble() * 10, true));
       }
     }
-    _stops.sort(
-      ((double, double, bool) a, (double, double, bool) b) =>
-          a.$1.compareTo(b.$1),
-    );
+    _sortStops();
   }
+
+  /// Not right at the lap's start or end, where it stops anyway.
+  bool _servesStop(RouteStop stop) =>
+      stop.along >= 60 && stop.along <= _length - 30;
+
+  /// Whether the bus stops at [stop]: someone asks to get off, or waits to
+  /// get on. The request is pressed somewhere after [previous] (never
+  /// before the last stop, or its doors would end it), up to 80 m before
+  /// this one.
+  bool _decide(RouteStop stop, double previous) {
+    final bool request = _random.nextDouble() < _requestChance;
+    final bool waiting = _random.nextDouble() < _waitingChance;
+    if (request) {
+      final double first = previous + 20;
+      final double last = math.max(first, stop.along - 80);
+      _presses.add(
+        math.min(
+          first + _random.nextDouble() * (last - first),
+          stop.along - 10,
+        ),
+      );
+      _presses.sort();
+    }
+    return request || waiting;
+  }
+
+  void _sortStops() => _stops.sort(
+    ((double, double, bool) a, (double, double, bool) b) =>
+        a.$1.compareTo(b.$1),
+  );
 
   VehicleState _stateAt(double s, double v) {
     final (double x, double y) = _line.pointAt(s);

@@ -39,6 +39,7 @@ works anywhere.
 | `Vehicle.Powertrain.ElectricMotor.Power` | int16, kW, below 0 when regenerating | Power gauge |
 | `Vehicle.Powertrain.TractionBattery.StateOfCharge.Displayed` | float, % | Battery charge, a battery filled to it (electric) |
 | `Vehicle.Cabin.Infotainment.Navigation.Route.GeoJSON` | string, GeoJSON | The route and its stops, set by another app (overlay, see below) |
+| `Vehicle.Cabin.Infotainment.Demo.Mode` | string: drive, route, shuttle | The demo mode, set by the app on the centre display (overlay, see [demo modes](#demo-modes)) |
 
 These are VSS 6.0 paths and types, as KUKSA Databroker 0.7.2 loads them by
 default (its `ListMetadata` call shows them). The app changes the position
@@ -222,7 +223,7 @@ fleet app ──PublishValue──▶ KUKSA databroker ──Subscribe──▶ 
 
 VSS has no signal for a route line or its stops, so this repository adds one
 in a VSS overlay, `vehicle/vss/overlay.json` (which also holds the stop
-request, see [at a stop](#at-a-stop)):
+request, see [at a stop](#at-a-stop), and the [demo mode](#demo-modes)):
 `Vehicle.Cabin.Infotainment.Navigation.Route.GeoJSON`, a string holding the
 same GeoJSON as the route file (the line and its stops). An empty string
 means no route. The databroker loads the overlay next to the standard VSS
@@ -408,16 +409,30 @@ mode is a preset of the vehicle and of what the cluster shows of the route:
 `cluster`, the earlier name, and the Dart argument `--cluster` are the
 shuttle bus. The Dart argument `--mode=drive` (or `route`, `shuttle`, `map`)
 picks the mode for one view, in a view's `[view.args] dart`, and wins over
-`MAPLIBRE_IVI_DEMO`, which all views of the process share. `MAPLIBRE_IVI_ELECTRIC=1` or `0` changes the vehicle of any mode
-(an electric car on a route, a combustion bus), and
+`MAPLIBRE_IVI_DEMO`, which all views of the process share.
+`MAPLIBRE_IVI_ELECTRIC=1` or `0` changes the vehicle of any mode (an
+electric car on a route, a combustion bus), and
 `MAPLIBRE_IVI_HAZARD_AT_STOPS=1` turns on the bus's hazard lights at stops.
 
-Over KUKSA, the cluster's mode sets what it shows, and the feeder drives the
-vehicle of the mode given with `--mode drive|route|shuttle` (the default is
-`shuttle`; `--electric` or `--combustion` changes it). Give both the same
-mode: a bus fed to a `route` cluster stops at stops the cluster doesn't
-show. Setting the mode over KUKSA, from the centre display, is the next
-step.
+Over KUKSA, the app on the centre display can switch the mode while the
+demo runs, without a restart. It sets the overlay signal
+`Vehicle.Cabin.Infotainment.Demo.Mode` (drive, route or shuttle; the
+databroker refuses other values), and both sides follow it:
+
+- **The cluster** shows the route or not, and the stops or not, at once.
+  Its gauges follow the vehicle: the powertrain type the feeder sends.
+- **The feeder** makes the vehicle the mode's own while driving: a car or
+  the electric bus, and the stops ahead decided again (a car passes them
+  all). A stop it stands at, and the traffic lights, stay as they are.
+
+Until a mode is set, each side keeps its start mode: `MAPLIBRE_IVI_DEMO` for
+the cluster, `--mode drive|route|shuttle` for the feeder (the default is
+`shuttle`; `--electric` or `--combustion` changes the vehicle and stays
+with every mode). Give both the same start mode: a bus fed to a `route`
+cluster stops at stops the cluster doesn't show. Once set, the mode stays
+in the databroker until it restarts, so later clusters and feeders take it
+up too. `tools/set-mode.sh drive` (or `route`, `shuttle`) sets it, as the
+app on the centre display would.
 
 ## Running it
 
@@ -451,6 +466,13 @@ Then, as the app on the centre display would, set another route or clear it
 ```bash
 tools/set-route.sh --route my-route.geojson
 tools/set-route.sh --clear
+```
+
+or switch the demo mode:
+
+```bash
+tools/set-mode.sh route      # a car on its route
+tools/set-mode.sh shuttle    # the electric bus with its stops
 ```
 
 The feeder refuses to start (exit 75) while something else already writes

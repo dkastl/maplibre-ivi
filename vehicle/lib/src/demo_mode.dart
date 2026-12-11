@@ -59,11 +59,23 @@ enum DemoMode {
       route,
       electric: electric ?? this.electric,
       hazardAtStops: busStops && hazardAtStops,
-      // A car passes the stops: nobody gets off or on.
-      requestChance: busStops ? 0.7 : 0,
-      waitingChance: busStops ? 0.5 : 0,
+      requestChance: _requestChance,
+      waitingChance: _waitingChance,
       tick: tick,
       timeScale: timeScale,
     );
+  }
+
+  // A car passes the stops: nobody gets off or on.
+  double get _requestChance => busStops ? 0.7 : 0;
+  double get _waitingChance => busStops ? 0.5 : 0;
+
+  /// Makes [drive] this mode's vehicle, while it drives; [electric] and
+  /// [hazardAtStops] as for [drive]. The stops ahead are decided again.
+  void applyTo(RouteDrive drive, {bool? electric, bool hazardAtStops = false}) {
+    drive
+      ..electric = electric ?? this.electric
+      ..hazardAtStops = busStops && hazardAtStops
+      ..setStopChances(request: _requestChance, waiting: _waitingChance);
   }
 }
