@@ -506,7 +506,7 @@ class GuidancePanel extends StatelessWidget {
         ? Row(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              // Green as OK elsewhere in the car; with the words a
+              // Green, as a doors-closed lamp; with the words a
               // statement of the doors, not "go".
               const Icon(Icons.check_circle, color: _ok, size: 34),
               const SizedBox(width: 10),
