@@ -146,11 +146,15 @@ class RouteView {
     this.route, {
     this.ahead = 2000,
     this.nameWithin = 400,
+    this.stops = true,
   });
 
   final MapLibreMapController controller;
   final DriveRoute route;
   final double ahead;
+
+  /// Shows the stops (a bus); without, only the line.
+  final bool stops;
 
   /// The next stop's name stands above its sign from this many metres
   /// away; from farther it would float in the sky.
@@ -225,7 +229,7 @@ class RouteView {
     required bool requested,
   }) {
     final List<Map<String, dynamic>> features = <Map<String, dynamic>>[];
-    if (next == null) return _collection(features);
+    if (next == null || !this.stops) return _collection(features);
     final List<RouteStop> stops = route.stops;
     final double from = stops[next].along;
     for (int j = 0; j < stops.length; j++) {
@@ -393,11 +397,15 @@ class GuidancePanel extends StatelessWidget {
     super.key,
     required this.progress,
     this.stop,
+    this.showStops = true,
     this.turnWithin = 800,
   });
 
   final ValueListenable<RouteProgress?> progress;
   final ValueListenable<StopStatus>? stop;
+
+  /// Shows the next stop (a bus); without, only the next turn.
+  final bool showStops;
   final double turnWithin;
 
   /// Whether the panel would look the same for [a] and [b], so it need not
@@ -433,12 +441,13 @@ class GuidancePanel extends StatelessWidget {
         return Row(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            if (p.nextTurn != null && p.toTurn! <= turnWithin) ...<Widget>[
+            if (p.nextTurn != null && p.toTurn! <= turnWithin)
               _turnChip(p.nextTurn!, p.toTurn!),
-              const SizedBox(width: 16),
-            ],
-            if (p.nextStop != null)
+            if (showStops && p.nextStop != null) ...<Widget>[
+              if (p.nextTurn != null && p.toTurn! <= turnWithin)
+                const SizedBox(width: 16),
               _stopChip(p, stop?.value ?? const StopStatus()),
+            ],
           ],
         );
       },

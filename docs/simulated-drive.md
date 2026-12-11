@@ -66,7 +66,8 @@ at 1.6 m/s² and speeds up at 1.2 m/s². Each lap, about half of the traffic lig
 turns are red: the car stops 8 m before the corner for 4 to 14 seconds. It
 stops for 12 seconds at a stop of the route when someone gets off or on
 (see [at a stop](#at-a-stop); the light at a corner shortly after a stop is
-always green), and at the end of each lap for 4 seconds. An automatic five-speed
+always green), and at the end of each lap for 4 seconds. A car (the `drive`
+and `route` [modes](#demo-modes)) passes the stops. An automatic five-speed
 gearbox (shifting later when speeding up hard) gives the engine speed, which
 rises under load and drops when coasting. A seed makes a drive repeatable
 when it is stepped with a fixed time step (as the tests do; live, the steps
@@ -89,8 +90,9 @@ reported without a type, gives the electric cluster.
   the range, with a charging-station icon.
 - **One gear.** P while standing, D while driving, as before.
 
-The simulation (`--electric` for the feeder, `MAPLIBRE_IVI_ELECTRIC=1` for
-the built-in one) is a small city bus: about 9 m, 11 t laden, a 250 kW
+The simulation (the [shuttle mode](#demo-modes), or `--electric` for the
+feeder and `MAPLIBRE_IVI_ELECTRIC=1` for the built-in one) is a small city
+bus: about 9 m, 11 t laden, a 250 kW
 motor and a 200 kWh battery starting at 82 %. The power is what the wheels
 need to speed up, roll and push the air, through the drive's losses (88 %
 efficient). Braking gives back 65 % of it, at most 150 kW. Air
@@ -388,13 +390,39 @@ normal demo, the theme button in the toolbar chooses the theme for driving
 cluster starts at night, the normal demo by day; `MAPLIBRE_IVI_THEME=day`,
 `night` or `golden` chooses the start theme.
 
+## Demo modes
+
+One setting, `MAPLIBRE_IVI_DEMO`, picks what the demo shows. Each cluster
+mode is a preset of the vehicle and of what the cluster shows of the route:
+
+| Mode | Vehicle | Route and next turn | Stops and the stop sequence |
+| --- | --- | --- | --- |
+| `map` (or unset) | the map demo: places and the car button (not a cluster mode; the feeder has none) | – | – |
+| `drive` | a car, combustion | no | no, it passes them |
+| `route` | a car, combustion | yes | no, it passes them |
+| `shuttle` | an electric bus | yes | yes ([at a stop](#at-a-stop)) |
+
+`cluster`, the earlier name, and the Dart argument `--cluster` are the
+shuttle bus. The Dart argument `--mode=drive` (or `route`, `shuttle`, `map`)
+picks the mode for one view, in a view's `[view.args] dart`, and wins over
+`MAPLIBRE_IVI_DEMO`, which all views of the process share. `MAPLIBRE_IVI_ELECTRIC=1` or `0` changes the vehicle of any mode
+(an electric car on a route, a combustion bus), and
+`MAPLIBRE_IVI_HAZARD_AT_STOPS=1` turns on the bus's hazard lights at stops.
+
+Over KUKSA, the cluster's mode sets what it shows, and the feeder drives the
+vehicle of the mode given with `--mode drive|route|shuttle` (the default is
+`shuttle`; `--electric` or `--combustion` changes it). Give both the same
+mode: a bus fed to a `route` cluster stops at stops the cluster doesn't
+show. Setting the mode over KUKSA, from the centre display, is the next
+step.
+
 ## Running it
 
 Built-in simulation, nothing else needed. The cluster is laid out for
 1920x720 and scales to any size; 1440x540 fits a laptop screen:
 
 ```bash
-MAPLIBRE_IVI_DEMO=cluster WIDTH=1440 HEIGHT=540 tools/run-example.sh
+MAPLIBRE_IVI_DEMO=shuttle WIDTH=1440 HEIGHT=540 tools/run-example.sh
 ```
 
 In the normal demo, the car button starts and stops driving, with the same
@@ -409,8 +437,8 @@ podman run -d --name kuksa-databroker \
   -v "$PWD/vehicle/vss:/overlay:ro" \
   ghcr.io/eclipse-kuksa/kuksa-databroker:0.7.2 --insecure \
   --vss vss_release_6.0.json,/overlay/overlay.json
-tools/drive-feeder.sh            # in the container; --time-scale 3 to hurry
-KUKSA_ADDRESS=127.0.0.1:55555 MAPLIBRE_IVI_DEMO=cluster \
+tools/drive-feeder.sh --mode shuttle  # in the container; --time-scale 3 to hurry
+KUKSA_ADDRESS=127.0.0.1:55555 MAPLIBRE_IVI_DEMO=shuttle \
   WIDTH=1440 HEIGHT=540 tools/run-example.sh
 ```
 

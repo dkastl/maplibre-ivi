@@ -17,7 +17,8 @@ SHOTS="${SHOTS:-20 50}"
 # wayvnc has no password: VNC_ADDR is 0.0.0.0 so the container's published
 # port works; publish it on the host's loopback only (-p 127.0.0.1:5901:5900).
 VNC_PORT="${VNC_PORT:-}"
-# Window size; the cluster demo (MAPLIBRE_IVI_DEMO=cluster) wants 1920x720.
+# Window size; the cluster (MAPLIBRE_IVI_DEMO=drive, route or shuttle) wants
+# 1920x720.
 WIDTH="${WIDTH:-1280}"
 HEIGHT="${HEIGHT:-720}"
 [[ $WIDTH =~ ^[0-9]+$ && $HEIGHT =~ ^[0-9]+$ ]] || { echo "WIDTH and HEIGHT must be numbers"; exit 1; }

@@ -16,15 +16,19 @@ the middle, range, time and outside temperature. It is laid out for
 panel's edges disappear into the dashboard on an LCD, which is why many
 clusters look round although the panel is a rectangle.
 
-Start it with the Dart argument `--cluster` (in a view's `[view.args] dart`) or
-the environment variable `MAPLIBRE_IVI_DEMO=cluster`:
+Start it with a Dart argument in the cluster view's `[view.args] dart`:
+`--mode=drive`, `--mode=route` or `--mode=shuttle` (the demo mode; see
+[demo modes](simulated-drive.md#demo-modes)), or `--cluster` for the
+shuttle. The environment variable `MAPLIBRE_IVI_DEMO` does the same for a
+single view; it applies to every view of the process, so with several
+displays use the argument:
 
 ```bash
-MAPLIBRE_IVI_DEMO=cluster WIDTH=1920 HEIGHT=720 tools/run-example.sh
+MAPLIBRE_IVI_DEMO=shuttle WIDTH=1920 HEIGHT=720 tools/run-example.sh
 ```
 
-Speed and engine speed are simulated, and the map does not move yet; vehicle
-signals and a simulated drive are issue #10.
+The cluster follows the vehicle signals, from a simulated drive or over
+KUKSA; see [simulated drive](simulated-drive.md).
 
 ## How ivi-homescreen drives several displays
 

@@ -2,6 +2,7 @@
 //
 // Copyright (c) 2026, the maplibre-ivi contributors. BSD-2-Clause.
 
+export 'src/demo_mode.dart' show DemoMode;
 export 'src/kuksa.dart'
     show
         KuksaPublisher,

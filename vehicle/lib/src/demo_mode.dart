@@ -1,0 +1,69 @@
+// The demo modes: which vehicle the simulation drives, and what the cluster
+// shows of the route. One name for the app and the feeder, so both can be
+// given the same mode.
+//
+// Copyright (c) 2026, the maplibre-ivi contributors. BSD-2-Clause.
+
+import 'route_drive.dart';
+
+/// A demo mode: a preset of the vehicle and of what the cluster shows.
+enum DemoMode {
+  /// A car driving round the loop: gauges and the map, no route shown, no
+  /// stops.
+  freeDrive('drive', 'Free drive'),
+
+  /// A car following its route: the line ahead and the next turn, but no
+  /// stops.
+  onRoute('route', 'Car on a route'),
+
+  /// An electric shuttle bus: the route, its stops and what happens at
+  /// them (requests, doors, pulling out).
+  shuttle('shuttle', 'Shuttle bus');
+
+  const DemoMode(this.id, this.label);
+
+  /// The name in settings: `MAPLIBRE_IVI_DEMO`, the feeder's `--mode`.
+  final String id;
+  final String label;
+
+  /// The cluster shows the route ahead and the next turn.
+  bool get showsRoute => this != freeDrive;
+
+  /// The vehicle is a bus: it stops where someone gets off or on, and the
+  /// cluster shows the stops and what happens at them.
+  bool get busStops => this == shuttle;
+
+  /// The vehicle is electric, unless told otherwise.
+  bool get electric => this == shuttle;
+
+  /// The mode for [name] (an [id]; "cluster", the earlier name of the
+  /// cluster demo, is the shuttle), or null for an unknown one.
+  static DemoMode? parse(String name) {
+    if (name == 'cluster') return shuttle;
+    for (final DemoMode m in values) {
+      if (m.id == name) return m;
+    }
+    return null;
+  }
+
+  /// The simulated drive of this mode along [route]. [electric] overrides
+  /// the mode's vehicle; [hazardAtStops] only matters for a bus.
+  RouteDrive drive(
+    DriveRoute route, {
+    bool? electric,
+    bool hazardAtStops = false,
+    Duration tick = const Duration(milliseconds: 50),
+    double timeScale = 1,
+  }) {
+    return RouteDrive(
+      route,
+      electric: electric ?? this.electric,
+      hazardAtStops: busStops && hazardAtStops,
+      // A car passes the stops: nobody gets off or on.
+      requestChance: busStops ? 0.7 : 0,
+      waitingChance: busStops ? 0.5 : 0,
+      tick: tick,
+      timeScale: timeScale,
+    );
+  }
+}

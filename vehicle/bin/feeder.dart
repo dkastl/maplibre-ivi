@@ -2,8 +2,15 @@
 // realistic speed, so the map demos drive without a car.
 //
 //   dart run maplibre_ivi_vehicle:feeder --route route.geojson \
-//       [--address 127.0.0.1:55555] [--rate 10] [--time-scale 1]
-//       [--hazard-at-stops] [--electric] [--force]
+//       [--mode drive|route|shuttle] [--electric|--combustion]
+//       [--hazard-at-stops] [--address 127.0.0.1:55555] [--rate 10]
+//       [--time-scale 1] [--force]
+//
+// The mode is the vehicle of the demo mode of the same name (see
+// DemoMode): a car that passes the stops (drive, route) or an electric bus
+// that stops where someone gets off or on (shuttle, the default).
+// --electric or --combustion changes the vehicle; --hazard-at-stops turns
+// on the bus's hazard lights while it stands at a stop.
 //
 // It refuses to start (exit 75) while something else already writes the
 // vehicle position, also while standing (another feeder, a simulator or a
@@ -25,7 +32,8 @@ Future<void> main(List<String> args) async {
   double timeScale = 1;
   bool force = false;
   bool hazard = false;
-  bool electric = false;
+  bool? electric;
+  DemoMode mode = DemoMode.shuttle;
   for (int i = 0; i < args.length; i++) {
     String next() => i + 1 < args.length ? args[++i] : _usage();
     switch (args[i]) {
@@ -43,6 +51,10 @@ Future<void> main(List<String> args) async {
         hazard = true;
       case '--electric':
         electric = true;
+      case '--combustion':
+        electric = false;
+      case '--mode':
+        mode = DemoMode.parse(next()) ?? _usage();
       default:
         _usage();
     }
@@ -53,12 +65,12 @@ Future<void> main(List<String> args) async {
   final DriveRoute route = DriveRoute.fromGeoJson(
     File(routePath).readAsStringSync(),
   );
-  final RouteDrive drive = RouteDrive(
+  final RouteDrive drive = mode.drive(
     route,
+    electric: electric,
+    hazardAtStops: hazard,
     tick: Duration(microseconds: (1e6 / rate).round()),
     timeScale: timeScale,
-    hazardAtStops: hazard,
-    electric: electric,
   );
   if (!force) {
     final bool? written = await kuksaPositionIsWritten(address);
@@ -76,7 +88,10 @@ Future<void> main(List<String> args) async {
   }
 
   final KuksaPublisher publisher = KuksaPublisher(address);
-  stdout.writeln('feeding $routePath into $address at $rate Hz');
+  stdout.writeln(
+    'feeding $routePath into $address at $rate Hz: ${mode.label}, '
+    '${drive.electric ? 'electric' : 'combustion'}',
+  );
 
   bool busy = false;
   int sent = 0;
@@ -110,9 +125,9 @@ Future<void> main(List<String> args) async {
 
 Never _usage() {
   stderr.writeln(
-    'usage: feeder --route <file.geojson> [--address host:port] '
-    '[--rate hz] [--time-scale x] [--hazard-at-stops] [--electric] '
-    '[--force]',
+    'usage: feeder --route <file.geojson> [--mode drive|route|shuttle] '
+    '[--electric|--combustion] [--hazard-at-stops] [--address host:port] '
+    '[--rate hz] [--time-scale x] [--force]',
   );
   exit(64);
 }

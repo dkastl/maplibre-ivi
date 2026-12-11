@@ -1,7 +1,10 @@
 // Demo app for maplibre_ivi: a full-screen map of Tokyo Station in 3D, with
-// buttons to tilt the map and jump between places. With the Dart argument
-// --cluster (or MAPLIBRE_IVI_DEMO=cluster) it shows an instrument cluster
-// instead (cluster.dart).
+// buttons to tilt the map and jump between places. A demo mode picks an
+// instrument cluster instead (cluster.dart): drive (free drive), route (a
+// car on a route) or shuttle (an electric shuttle bus with its stops). The
+// Dart argument --mode=<mode> picks it for one view (--cluster is the
+// shuttle), else MAPLIBRE_IVI_DEMO for the whole process ("cluster" is the
+// shuttle). Without either, or with "map", the map demo.
 //
 // Copyright (c) 2026, the maplibre-ivi contributors. BSD-2-Clause.
 
@@ -56,10 +59,28 @@ const List<(String, MapCamera)> _places = <(String, MapCamera)>[
 ];
 
 void main(List<String> args) {
-  final bool cluster =
-      args.contains('--cluster') ||
-      Platform.environment['MAPLIBRE_IVI_DEMO'] == 'cluster';
-  runApp(cluster ? const ClusterApp() : const DemoApp());
+  final DemoMode? mode = _demoMode(args);
+  runApp(mode == null ? const DemoApp() : ClusterApp(mode: mode));
+}
+
+/// The cluster's demo mode, or null for the map demo: the view's own Dart
+/// argument first, as each view of a multi-display setup has its own, then
+/// the environment, which all views share.
+DemoMode? _demoMode(List<String> args) {
+  DemoMode? named(String name, String from) {
+    if (name.isEmpty || name == 'map') return null;
+    final DemoMode? m = DemoMode.parse(name);
+    if (m == null) {
+      stderr.writeln('unknown $from "$name": map, drive, route or shuttle');
+    }
+    return m;
+  }
+
+  for (final String a in args) {
+    if (a.startsWith('--mode=')) return named(a.substring(7), '--mode');
+    if (a == '--cluster') return DemoMode.shuttle;
+  }
+  return named(Platform.environment['MAPLIBRE_IVI_DEMO'] ?? '', 'mode');
 }
 
 class DemoApp extends StatelessWidget {
@@ -125,7 +146,7 @@ class _MapPageState extends State<MapPage> {
     _opening = true;
     final VehicleSignals signals;
     try {
-      signals = await openVehicleSignals();
+      signals = await openVehicleSignals(DemoMode.freeDrive);
     } catch (e) {
       debugPrint('cannot start the drive: $e');
       return;
