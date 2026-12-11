@@ -221,7 +221,7 @@ class VehicleState {
       'VehicleState(${latitude.toStringAsFixed(6)}, '
       '${longitude.toStringAsFixed(6)}, ${heading.toStringAsFixed(1)}°, '
       '${speed.toStringAsFixed(1)} km/h, '
-      '${isElectric ? '${motorPower?.round()} kW, ${batteryCharge?.toStringAsFixed(1)} %' : '${engineSpeed.round()} rpm'}, '
+      '${isElectric ? '${motorPower?.round()} kW, ${batteryCharge?.toStringAsFixed(1)} %' : '${engineSpeed.round()} rpm${fuelLevel == null ? '' : ', fuel ${fuelLevel!.round()} %'}'}, '
       'gear $gear${indicatorLeft ? ', ◀' : ''}${indicatorRight ? ', ▶' : ''}'
       '${hazard ? ', hazard' : ''}${doorsOpen ? ', doors open' : ''}'
       '${stopRequested ? ', stop requested' : ''})';

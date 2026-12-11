@@ -32,7 +32,12 @@ Widget _reading(String value, String unit, {double size = 36}) {
       children: <InlineSpan>[
         TextSpan(
           text: value,
-          style: TextStyle(color: _bright, fontSize: size),
+          // Even-width digits: the number doesn't shift as it changes.
+          style: TextStyle(
+            color: _bright,
+            fontSize: size,
+            fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+          ),
         ),
         TextSpan(
           text: ' $unit',
