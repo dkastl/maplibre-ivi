@@ -2,6 +2,7 @@
 
 import 'dart:async';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:fixnum/fixnum.dart';
 import 'package:maplibre_ivi_vehicle/maplibre_ivi_vehicle.dart';
 import 'package:maplibre_ivi_vehicle/src/generated/kuksa/val/v2/types.pb.dart';
@@ -9,68 +10,135 @@ import 'package:maplibre_ivi_vehicle/src/generated/kuksa/val/v2/val.pb.dart';
 import 'package:protobuf/well_known_types/google/protobuf/timestamp.pb.dart';
 import 'package:test/test.dart';
 
-SubscribeResponse _response(int stampMs, Map<String, Value> values) {
-  final Timestamp stamp = Timestamp(
-    seconds: Int64(stampMs ~/ 1000),
-    nanos: (stampMs % 1000) * 1000000,
-  );
-  return SubscribeResponse(
-    entries: <MapEntry<String, Datapoint>>[
-      for (final MapEntry<String, Value> e in values.entries)
-        MapEntry<String, Datapoint>(
-          e.key,
-          Datapoint(timestamp: stamp, value: e.value),
-        ),
-    ],
+/// One message with one value, as KUKSA Databroker sends them; [stampMs]
+/// is its timestamp, none when null.
+(SubscribeResponse, int) _msg(
+  String path,
+  Value value,
+  int? stampMs, {
+  int waitMs = 1,
+}) {
+  final Datapoint dp = stampMs == null
+      ? Datapoint(value: value)
+      : Datapoint(
+          timestamp: Timestamp(
+            seconds: Int64(stampMs ~/ 1000),
+            nanos: (stampMs % 1000) * 1000000,
+          ),
+          value: value,
+        );
+  return (
+    SubscribeResponse(
+      entries: <MapEntry<String, Datapoint>>[
+        MapEntry<String, Datapoint>(path, dp),
+      ],
+    ),
+    waitMs,
   );
 }
 
-void main() {
-  test('never reports a new latitude with the old longitude', () async {
+(SubscribeResponse, int) _lat(double v, int? stamp, {int waitMs = 1}) =>
+    _msg(VssPath.latitude, Value(double_18: v), stamp, waitMs: waitMs);
+(SubscribeResponse, int) _lon(double v, int? stamp, {int waitMs = 1}) =>
+    _msg(VssPath.longitude, Value(double_18: v), stamp, waitMs: waitMs);
+(SubscribeResponse, int) _speed(double v, int? stamp, {int waitMs = 1}) =>
+    _msg(VssPath.speed, Value(float: v), stamp, waitMs: waitMs);
+
+/// Feeds the messages, each followed by its wait, and returns the
+/// positions reported.
+List<(double, double)> _feed(List<(SubscribeResponse, int)> steps) {
+  final List<(double, double)> seen = <(double, double)>[];
+  fakeAsync((FakeAsync async) {
     final StreamController<SubscribeResponse> responses =
         StreamController<SubscribeResponse>();
     final KuksaVehicleSignals signals = KuksaVehicleSignals.fromResponses(
       responses.stream,
     );
-    final List<VehicleState> seen = <VehicleState>[];
-    final StreamSubscription<VehicleState> sub = signals.states.listen(
-      seen.add,
+    signals.states.listen(
+      (VehicleState s) => seen.add((s.latitude, s.longitude)),
     );
-    Future<void> send(int stamp, Map<String, Value> values, int waitMs) async {
-      responses.add(_response(stamp, values));
-      await Future<void>.delayed(Duration(milliseconds: waitMs));
+    for (final (SubscribeResponse r, int waitMs) in steps) {
+      responses.add(r);
+      async.elapse(Duration(milliseconds: waitMs));
     }
+    signals.close();
+    async.flushMicrotasks();
+  });
+  return seen;
+}
 
-    // Update 1, complete.
-    await send(1000, <String, Value>{
-      VssPath.speed: Value(float: 30),
-      VssPath.latitude: Value(double_18: 35.0),
-      VssPath.longitude: Value(double_18: 139.0),
-    }, 10);
-    // Update 2 in three parts, the timer's 40 ms passing between the new
-    // latitude and the new longitude.
-    await send(1100, <String, Value>{VssPath.speed: Value(float: 31)}, 20);
-    await send(1100, <String, Value>{
-      VssPath.latitude: Value(double_18: 35.1),
-    }, 60);
-    await send(1100, <String, Value>{
-      VssPath.longitude: Value(double_18: 139.1),
-    }, 10);
+void main() {
+  const List<(double, double)> pairs = <(double, double)>[
+    (35.0, 139.0),
+    (35.1, 139.1),
+    (35.2, 139.2),
+  ];
 
-    final List<(double, double)> positions = <(double, double)>[
-      for (final VehicleState s in seen) (s.latitude, s.longitude),
-    ];
-    expect(positions, isNotEmpty);
-    for (final (double lat, double lon) in positions) {
-      expect(
-        <(double, double)>[(35.0, 139.0), (35.1, 139.1)],
-        contains((lat, lon)),
-        reason: 'a half-updated position ($lat, $lon)',
-      );
-    }
-    expect(positions.last, (35.1, 139.1));
-    await sub.cancel();
-    await signals.close();
-    await responses.close();
+  test('never a new latitude with the old longitude', () {
+    final List<(double, double)> seen = _feed(<(SubscribeResponse, int)>[
+      _speed(30, 1000),
+      _lat(35.0, 1000),
+      _lon(139.0, 1001, waitMs: 100),
+      // The 40 ms timer, started by the speed, passes between the new
+      // latitude and the new longitude.
+      _speed(31, 1100, waitMs: 20),
+      _lat(35.1, 1120, waitMs: 60),
+      _lon(139.1, 1121, waitMs: 10),
+    ]);
+    expect(seen, everyElement(isIn(pairs)));
+    expect(seen.last, (35.1, 139.1));
+  });
+
+  test('a lost longitude: the lone latitude is skipped', () {
+    final List<(double, double)> seen = _feed(<(SubscribeResponse, int)>[
+      _lat(35.0, 1000),
+      _lon(139.0, 1001, waitMs: 100),
+      _speed(31, 1100),
+      _lat(35.1, 1101, waitMs: 100), // its longitude never comes
+      _speed(32, 1200),
+      _lat(35.2, 1201),
+      _lon(139.2, 1202, waitMs: 10),
+    ]);
+    expect(seen, everyElement(isIn(pairs)));
+    expect(seen, isNot(contains((35.1, 139.0))));
+    expect(seen, isNot(contains((35.1, 139.2))));
+    expect(seen.last, (35.2, 139.2));
+  });
+
+  test('a lost latitude: the lone longitude is not paired later', () {
+    final List<(double, double)> seen = _feed(<(SubscribeResponse, int)>[
+      _lat(35.0, 1000),
+      _lon(139.0, 1001, waitMs: 100),
+      _lon(139.1, 1101, waitMs: 100), // its latitude never comes
+      _lat(35.2, 1201),
+      _lon(139.2, 1202, waitMs: 10),
+    ]);
+    expect(seen, everyElement(isIn(pairs)));
+    expect(seen, isNot(contains((35.2, 139.1))));
+    expect(seen.last, (35.2, 139.2));
+  });
+
+  test('without timestamps, by arrival time', () {
+    final List<(double, double)> seen = _feed(<(SubscribeResponse, int)>[
+      _lat(35.0, null),
+      _lon(139.0, null, waitMs: 100),
+      _lat(35.1, null, waitMs: 100), // its longitude never comes
+      _lat(35.2, null),
+      _lon(139.2, null, waitMs: 10),
+    ]);
+    expect(seen, everyElement(isIn(pairs)));
+    expect(seen.last, (35.2, 139.2));
+  });
+
+  test('a feeder that sends only what changed', () {
+    // Driving due north: the longitude never changes after the first.
+    final List<(double, double)> seen = _feed(<(SubscribeResponse, int)>[
+      _lat(35.0, null),
+      _lon(139.0, null, waitMs: 100),
+      for (int i = 1; i <= 15; i++) _lat(35.0 + i / 100, null, waitMs: 100),
+    ]);
+    // After a second without a longitude, latitudes are taken alone.
+    expect(seen.last, (35.15, 139.0));
+    expect(seen.where(((double, double) p) => p.$2 != 139.0), isEmpty);
   });
 }

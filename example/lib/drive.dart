@@ -96,7 +96,7 @@ class DriverCamera {
 
   /// How far behind the newest point the camera plays the track: one and a
   /// half updates, so the next point is nearly always already there.
-  double get _delayMs => (_gapMs * 1.5).clamp(60, 400);
+  double get _delayMs => (_gapMs * 1.5).clamp(60, 2000);
 
   void update(VehicleState s) {
     final double now = _nowMs;
@@ -114,16 +114,25 @@ class DriverCamera {
     // An even playback time: updates arrive with some jitter, and played
     // back at their arrival times the car would speed up and slow down.
     // Follow the expected rhythm and lean a little towards the arrival
-    // time; after a pause (a stop, a lost connection) start afresh.
+    // time. Any rate adapts, also a 1 Hz GNSS.
     double at = now;
     if (_track.isNotEmpty) {
-      final double previous = _track.last.$1;
+      double previous = _track.last.$1;
       final double gap = now - previous;
-      if (gap < 3 * _gapMs) {
-        _gapMs = _gapMs * 0.9 + gap.clamp(30, 500) * 0.1;
+      if (gap > 2000) {
+        // After a pause (standing, a lost connection): move the last point
+        // to one gap ago, so playback glides from it to the new one
+        // instead of jumping most of the way at once.
+        final double before = _track.length > 1
+            ? _track[_track.length - 2].$1
+            : double.negativeInfinity;
+        previous = math.max(now - _gapMs, before + 1);
+        _track.last = (previous, _track.last.$2);
+      } else {
+        _gapMs = _gapMs * 0.9 + gap.clamp(30, 1500) * 0.1;
         at = math.min(now, 0.8 * (previous + _gapMs) + 0.2 * now);
-        at = math.max(at, previous + 1);
       }
+      at = math.max(at, previous + 1);
       // A jump (a new route, a lap restart far away): no gliding across.
       if (_metres(_track.last.$2, s) > 100) _track.clear();
     }

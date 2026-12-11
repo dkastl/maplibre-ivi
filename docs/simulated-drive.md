@@ -34,9 +34,8 @@ works anywhere.
 
 These are VSS 6.0 paths and types, as KUKSA Databroker 0.7.2 loads them by
 default (its `ListMetadata` call shows them). The values of one update carry
-the same timestamp; the app reports a new position only once latitude and
-longitude with the same new timestamp have both arrived (see the camera
-section below).
+the same timestamp. The app changes the position only once a new latitude
+and a new longitude have both arrived (see the camera section below).
 
 ## The route and the drive
 
@@ -87,24 +86,37 @@ point is nearly always there already: on every screen frame it moves along
 the track between two reported points and never leaves it. The playback
 times follow the even rhythm of the updates rather than their arrival
 times, which jitter, so the car doesn't speed up and slow down on screen.
-After a pause or a jump of more than 100 m it starts afresh. The camera's
+Any update rate works, also a 1 Hz GNSS: the delay follows the rate (up to
+2 s). After a pause of more than 2 s the camera glides from the last point
+to the next over one update's time; after a jump of more than 100 m it
+starts afresh without gliding. The camera's
 heading follows the road's, steadier the faster the car goes (time constant
 0.4 s standing, 1 s at 60 km/h): the eye sits far behind the car, and small
 steps of the heading would otherwise swing it sideways. The frame ticker
 runs only while the camera still has somewhere to go.
 
-The feeder publishes each update's position last. The app reports a new
-position once latitude and longitude with the same new timestamp are in, so
-the rest of that update is there too. Other changes (the first part of an
-update, speed while standing) are reported after 40 ms, always with the
-last complete position: a new latitude never goes out with the old
-longitude, which would put the car up to a metre beside the road.
+KUKSA Databroker 0.7.2 sends each value in a message of its own, stamped
+when it arrived, and it loses notifications when values arrive at the same
+time: with the feeder publishing all values of an update at once, half of
+the longitudes never reached the app. The feeder therefore publishes one
+value after another, the position last.
 
-Measured with the route drawn on the map (50 s through KUKSA): no reported
-or camera position off the route, and on screen the route stays within
-1 px of the arrow at the car's row. Before these fixes, one update in five
-had a half-updated position and the route moved up to 15 px beside the
-arrow.
+The app pairs a latitude and a longitude only when their timestamps (or,
+without timestamps, their arrival times) are less than 50 ms apart, and
+reports that position at once; the rest of the update is in by then. A
+lone latitude or longitude, whose other half was lost, is replaced by the
+next one, never paired with an older or newer value: that would put the car
+up to a metre beside the road. Other changes (speed while standing) are
+reported after 40 ms with the last complete position. A feeder that sends
+only the values that changed (driving due north, only the latitude) is
+recognised when the other half has not come for a second.
+
+Measured with the route drawn on the map (60 s through KUKSA): every
+update arrives, none is off the route, and on screen the route stays within
+about 1 px of the arrow at the car's row. Before these fixes, one update in
+five had a half-updated position and the route moved up to 15 px beside the
+arrow. One glide remains at start-up, when the databroker still holds
+values from an earlier run.
 
 Panning, zooming or turning the map stops following; a Follow button brings
 the camera back, and it comes back by itself after 15 seconds without
