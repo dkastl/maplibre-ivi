@@ -164,8 +164,10 @@ means no route. The databroker loads the overlay next to the standard VSS
 
 When the cluster reads the vehicle over KUKSA, it also follows this signal:
 
-- **No value yet** (no app has set a route, or the databroker lacks the
-  overlay): the cluster keeps its bundled route.
+- **No value** (no app has set a route yet, or the databroker restarted
+  and lost it): the cluster keeps the route it shows, at first the bundled
+  one. A databroker without the overlay refuses the subscription; the
+  cluster logs that once, keeps its route and tries again every 2 s.
 - **A route:** the cluster switches to it at once, without a restart: the
   line, the stops, the panel and the camera follow the new route. A route
   that cannot be read is logged and ignored; the one shown stays.

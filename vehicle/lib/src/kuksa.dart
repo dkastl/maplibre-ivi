@@ -407,7 +407,10 @@ class KuksaPublisher {
 ///
 /// [routes] gives the GeoJSON text each time it changes: an empty string
 /// when the route was cleared, and null while the databroker has no value
-/// for it (no app has set one yet, or the databroker lacks the overlay).
+/// for it (no app has set one yet, or the databroker restarted and lost
+/// it). A databroker without the overlay refuses the subscription: that is
+/// logged once and retried every 2 s, and [routes] stays silent. A
+/// broadcast stream without replay: listen before the first value.
 class KuksaRoute {
   /// Throws [FormatException] for a malformed address.
   KuksaRoute(String address)
@@ -480,6 +483,7 @@ class KuksaRoute {
   }
 
   void _onResponse(SubscribeResponse r) {
+    _lastError = null; // connected: log the next failure again
     final Datapoint? dp = r.entries[VssPath.route];
     if (dp == null) return;
     final String? text = dp.hasValue() && dp.value.hasString()

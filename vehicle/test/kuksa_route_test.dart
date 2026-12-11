@@ -29,10 +29,12 @@ void main() {
       ..add(_response('{"a":1}')) // the same again: no new route
       ..add(_response('{"b":2}'))
       ..add(_response('')) // cleared
+      ..add(_response('{"b":2}'))
+      ..add(_response(null)) // the databroker restarted and lost it
       ..add(SubscribeResponse()); // another signal's update: ignored
     await Future<void>.delayed(Duration.zero);
 
-    expect(seen, <String?>[null, '{"a":1}', '{"b":2}', '']);
+    expect(seen, <String?>[null, '{"a":1}', '{"b":2}', '', '{"b":2}', null]);
     await sub.cancel();
     await route.close();
     await responses.close();

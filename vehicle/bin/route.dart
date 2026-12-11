@@ -37,7 +37,12 @@ Future<void> main(List<String> args) async {
 
   String text = '';
   if (routePath != null) {
-    text = File(routePath).readAsStringSync();
+    try {
+      text = File(routePath).readAsStringSync();
+    } on FileSystemException catch (e) {
+      stderr.writeln('cannot read the route: ${e.message}: ${e.path}');
+      exit(66);
+    }
     // Check it as the map reads it, so a broken file never reaches the car.
     final DriveRoute route;
     try {
