@@ -17,6 +17,7 @@ import 'package:flutter/material.dart';
 import 'package:maplibre_ivi/maplibre_ivi.dart';
 import 'package:maplibre_ivi_vehicle/maplibre_ivi_vehicle.dart';
 
+import 'cluster_info.dart';
 import 'drive.dart';
 import 'route_view.dart';
 import 'themes.dart';
@@ -96,6 +97,8 @@ class _ClusterPageState extends State<ClusterPage> {
   final ValueNotifier<double> _power = ValueNotifier<double>(0); // kW
   final ValueNotifier<bool> _electric = ValueNotifier<bool>(false);
   final ValueNotifier<int?> _battery = ValueNotifier<int?>(null); // %
+  final ValueNotifier<int?> _fuel = ValueNotifier<int?>(null); // %
+  final ValueNotifier<bool> _charging = ValueNotifier<bool>(false);
   final ValueNotifier<bool> _left = ValueNotifier<bool>(false);
   final ValueNotifier<bool> _right = ValueNotifier<bool>(false);
   final ValueNotifier<int?> _range = ValueNotifier<int?>(null); // km
@@ -190,7 +193,10 @@ class _ClusterPageState extends State<ClusterPage> {
     _rpm.value = s.engineSpeed;
     _electric.value = s.isElectric;
     if (s.motorPower != null) _power.value = s.motorPower!;
+    // Charging while it brakes; a little regeneration rolling is noise.
+    _charging.value = (s.motorPower ?? 0) < -5;
     if (s.batteryCharge != null) _battery.value = s.batteryCharge!.round();
+    if (s.fuelLevel != null) _fuel.value = s.fuelLevel!.round();
     // Hazard lights: both arrows, blinking together.
     _left.value = s.indicatorLeft || s.hazard;
     _right.value = s.indicatorRight || s.hazard;
@@ -246,6 +252,8 @@ class _ClusterPageState extends State<ClusterPage> {
       _power,
       _electric,
       _battery,
+      _fuel,
+      _charging,
       _left,
       _right,
       _range,
@@ -345,16 +353,28 @@ class _ClusterPageState extends State<ClusterPage> {
             ),
           ),
         ),
+        // Under the gauges, in the open bottom of their arcs: energy next
+        // to the power or engine speed, time and trip next to the speed.
         Positioned(
-          left: 600,
-          right: 600,
-          top: 22,
-          child: _TopBar(
-            range: _range,
-            trip: _trip,
-            temperature: _temperature,
-            electric: _electric,
-            battery: _battery,
+          left: 40 + gauge / 2 - 190,
+          width: 380,
+          top: 522,
+          child: Center(
+            child: EnergyPanel(
+              electric: _electric,
+              battery: _battery,
+              fuel: _fuel,
+              charging: _charging,
+              range: _range,
+            ),
+          ),
+        ),
+        Positioned(
+          right: 40 + gauge / 2 - 190,
+          width: 380,
+          top: 522,
+          child: Center(
+            child: TripPanel(temperature: _temperature, trip: _trip),
           ),
         ),
         Positioned(
@@ -405,8 +425,8 @@ class _ClusterPageState extends State<ClusterPage> {
 Widget _scaled(Widget gauge) =>
     FittedBox(child: SizedBox.square(dimension: 580, child: gauge));
 
-/// Darkens the sides behind the gauges and the top behind the bar, so they
-/// stay readable over the map.
+/// Darkens the sides behind the gauges and the top behind the turn signals
+/// and the turn and stop panel, so they stay readable over the map.
 class _SideShade extends StatelessWidget {
   const _SideShade();
 
@@ -733,120 +753,6 @@ class _Gear extends StatelessWidget {
           ),
         ),
         const Text('READY', style: TextStyle(color: _dim, fontSize: 22)),
-      ],
-    );
-  }
-}
-
-/// Range, trip, time and outside temperature, from the vehicle signals;
-/// for an electric vehicle the battery's charge as well.
-class _TopBar extends StatefulWidget {
-  const _TopBar({
-    required this.range,
-    required this.trip,
-    required this.temperature,
-    required this.electric,
-    required this.battery,
-  });
-
-  final ValueListenable<int?> range;
-  final ValueListenable<double?> trip;
-  final ValueListenable<int?> temperature;
-  final ValueListenable<bool> electric;
-  final ValueListenable<int?> battery;
-
-  @override
-  State<_TopBar> createState() => _TopBarState();
-}
-
-class _TopBarState extends State<_TopBar> {
-  late final Timer _timer;
-  DateTime _now = DateTime.now();
-
-  @override
-  void initState() {
-    super.initState();
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      final DateTime now = DateTime.now();
-      if (now.minute != _now.minute) setState(() => _now = now);
-    });
-  }
-
-  @override
-  void dispose() {
-    _timer.cancel();
-    super.dispose();
-  }
-
-  static const TextStyle _style = TextStyle(color: _scale, fontSize: 28);
-
-  /// A battery icon filled to [percent], in steps of an eighth.
-  static IconData _batteryIcon(int? percent) {
-    const List<IconData> bars = <IconData>[
-      Icons.battery_0_bar,
-      Icons.battery_1_bar,
-      Icons.battery_2_bar,
-      Icons.battery_3_bar,
-      Icons.battery_4_bar,
-      Icons.battery_5_bar,
-      Icons.battery_6_bar,
-      Icons.battery_full,
-    ];
-    if (percent == null) return Icons.battery_unknown;
-    return bars[(percent / 100 * 7).round().clamp(0, 7)];
-  }
-
-  Widget _item<T>(
-    IconData icon,
-    ValueListenable<T?> value,
-    String Function(T) text,
-  ) {
-    return ValueListenableBuilder<T?>(
-      valueListenable: value,
-      builder: (_, T? v, _) => Row(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          Icon(icon, color: _dim, size: 28),
-          const SizedBox(width: 8),
-          Text(v == null ? '–' : text(v), style: _style),
-        ],
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final String time =
-        '${_now.hour.toString().padLeft(2, '0')}:'
-        '${_now.minute.toString().padLeft(2, '0')}';
-    return ValueListenableBuilder<bool>(
-      valueListenable: widget.electric,
-      builder: (_, bool electric, _) => _row(time, electric),
-    );
-  }
-
-  Widget _row(String time, bool electric) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-      children: <Widget>[
-        if (electric)
-          ValueListenableBuilder<int?>(
-            valueListenable: widget.battery,
-            builder: (_, int? v, _) =>
-                _item<int>(_batteryIcon(v), widget.battery, (int v) => '$v %'),
-          ),
-        _item<int>(
-          electric ? Icons.ev_station : Icons.local_gas_station,
-          widget.range,
-          (int v) => '$v km',
-        ),
-        _item<double>(
-          Icons.route,
-          widget.trip,
-          (double v) => '${v.toStringAsFixed(1)} km',
-        ),
-        Text(time, style: _style),
-        _item<int>(Icons.thermostat, widget.temperature, (int v) => '$v °C'),
       ],
     );
   }

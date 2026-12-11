@@ -222,6 +222,8 @@ class KuksaVehicleSignals implements VehicleSignals {
           s = s.copyWith(motorPower: v.int32.toDouble());
         case VssPath.batteryCharge when d != null:
           s = s.copyWith(batteryCharge: d);
+        case VssPath.fuelLevel when v.hasUint32():
+          s = s.copyWith(fuelLevel: v.uint32.toDouble());
       }
     });
     // A feeder publishes the signals one by one, and messages can go
@@ -445,6 +447,8 @@ class KuksaPublisher {
         ),
       if (s.batteryCharge != null)
         (VssPath.batteryCharge, Value(float: s.batteryCharge)),
+      if (s.fuelLevel != null)
+        (VssPath.fuelLevel, Value(uint32: s.fuelLevel!.round().clamp(0, 100))),
     ];
     // One value after another: KUKSA Databroker 0.7.2 loses notifications
     // when values arrive at the same time (in a test, half of the

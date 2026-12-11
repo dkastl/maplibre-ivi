@@ -281,4 +281,25 @@ void main() {
     expect(seen.last.motorPower, -42);
     expect(seen.last.batteryCharge, closeTo(81.5, 0.01));
   });
+
+  test('reads the fuel level', () {
+    final List<VehicleState> seen = <VehicleState>[];
+    fakeAsync((FakeAsync async) {
+      final StreamController<SubscribeResponse> responses =
+          StreamController<SubscribeResponse>();
+      KuksaVehicleSignals.fromResponses(
+        responses.stream,
+      ).states.listen(seen.add);
+      void send((SubscribeResponse, int) m) {
+        responses.add(m.$1);
+        async.elapse(const Duration(milliseconds: 100));
+      }
+
+      send(_lat(35.68, 1000));
+      send(_lon(139.76, 1000));
+      send(_msg(VssPath.fuelLevel, Value(uint32: 64), 1100));
+    });
+    expect(seen.last.fuelLevel, 64);
+    expect(seen.last.isElectric, isFalse);
+  });
 }

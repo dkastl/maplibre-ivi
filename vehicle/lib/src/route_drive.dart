@@ -612,15 +612,17 @@ class RouteDrive implements VehicleSignals {
       stopRequested: _requested,
       traveledDistance: _odometerStart + _trip,
       // Electric: what the charge left goes at about 1.1 kWh/km.
-      range: electric
-          ? _charge / 100 * _battery / 1.1
-          : math.max(0, _fullRange - 40 - _trip * 1.15),
+      range: electric ? _charge / 100 * _battery / 1.1 : _fuelRange,
       airTemperature: 8,
       powertrain: electric ? Powertrain.electric : Powertrain.combustion,
       motorPower: electric ? _power : null,
       batteryCharge: electric ? _charge : null,
+      fuelLevel: electric ? null : _fuelRange / _fullRange * 100,
     );
   }
+
+  /// Combustion: what the fuel left goes, km.
+  double get _fuelRange => math.max(0, _fullRange - 40 - _trip * 1.15);
 
   /// The speed profile at s, interpolated between samples.
   double _profileAt(double s) {

@@ -32,11 +32,12 @@ works anywhere.
 | `Vehicle.Cabin.Door.Row1.PassengerSide.IsOpen` / `Row2.PassengerSide.IsOpen` | boolean | The bus's front and middle door (left side) |
 | `Vehicle.Cabin.StopRequest.IsRequested` | boolean | A passenger pressed the stop button (overlay, see below) |
 | `Vehicle.TraveledDistance` | uint32, m | Trip counter (from the first value seen) |
-| `Vehicle.Powertrain.Range` | uint32, m | Range |
+| `Vehicle.Powertrain.Range` | uint32, m | Range, under the left gauge |
+| `Vehicle.Powertrain.FuelSystem.RelativeLevel` | uint8, % | Fuel bar from E to F (combustion) |
 | `Vehicle.Exterior.AirTemperature` | float, °C | Outside temperature |
 | `Vehicle.Powertrain.Type` | string attribute: COMBUSTION, HYBRID, ELECTRIC | Which gauges (see [electric drive](#electric-drive)) |
 | `Vehicle.Powertrain.ElectricMotor.Power` | int16, kW, below 0 when regenerating | Power gauge |
-| `Vehicle.Powertrain.TractionBattery.StateOfCharge.Displayed` | float, % | Battery charge |
+| `Vehicle.Powertrain.TractionBattery.StateOfCharge.Displayed` | float, % | Battery charge, a battery filled to it (electric) |
 | `Vehicle.Cabin.Infotainment.Navigation.Route.GeoJSON` | string, GeoJSON | The route and its stops, set by another app (overlay, see below) |
 
 These are VSS 6.0 paths and types, as KUKSA Databroker 0.7.2 loads them by
@@ -86,8 +87,10 @@ reported without a type, gives the electric cluster.
 - **Power instead of engine speed.** The left gauge shows the motor's
   power from −150 to 250 kW. Below zero, in green, the motor brakes the bus
   and charges the battery (regeneration).
-- **Battery instead of tank.** The top bar shows the battery's charge and
-  the range, with a charging-station icon.
+- **Battery instead of tank.** Under the left gauge, a battery filled to
+  the charge, the percentage and the range. While the motor charges it, a
+  green bolt lights in the battery. A car shows a fuel bar from E to F
+  instead. Both turn amber at 20 % and red at 10 %.
 - **One gear.** P while standing, D while driving, as before.
 
 The simulation (the [shuttle mode](#demo-modes), or `--electric` for the
