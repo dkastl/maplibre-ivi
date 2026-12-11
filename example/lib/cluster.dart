@@ -356,8 +356,8 @@ class _ClusterPageState extends State<ClusterPage> {
         // Under the gauges, in the open bottom of their arcs: energy next
         // to the power or engine speed, the distances next to the speed.
         Positioned(
-          left: 40 + gauge / 2 - 190,
-          width: 380,
+          left: 40,
+          width: 440,
           top: 540,
           child: Center(
             child: EnergyPanel(
@@ -369,11 +369,15 @@ class _ClusterPageState extends State<ClusterPage> {
           ),
         ),
         Positioned(
-          right: 40 + gauge / 2 - 190,
-          width: 380,
+          right: 40,
+          width: 440,
           top: 540,
           child: Center(
-            child: DistancePanel(range: _range, trip: _trip),
+            // Smaller rather than past the box with long distances.
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: DistancePanel(range: _range, trip: _trip),
+            ),
           ),
         ),
         // Between the turn arrows, above the turn and stop panel.

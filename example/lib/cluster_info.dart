@@ -1,7 +1,7 @@
 // The cluster's readouts: energy under the left gauge (battery or fuel),
 // the distances under the right one (range and trip), time and outside
-// temperature at the top centre. Numbers bright, units small and dim; an icon only
-// where the shape says more than a word.
+// temperature at the top centre. Numbers bright, units small and dim; an
+// icon only where the shape says more than a word.
 //
 // Copyright (c) 2026, the maplibre-ivi contributors. BSD-2-Clause.
 
@@ -238,12 +238,14 @@ Widget _caption(String text) => Text(
   style: const TextStyle(color: _dim, fontSize: 18, letterSpacing: 1),
 );
 
-/// A thin upright line between two readings.
-Widget _divider() => Container(
-  width: 2,
-  height: 28,
-  margin: const EdgeInsets.symmetric(horizontal: 22),
-  color: _track,
+/// A thin upright line between two readings: a text bar, so a Row aligned
+/// on the baseline sets it with the digits.
+Widget _divider() => const Padding(
+  padding: EdgeInsets.symmetric(horizontal: 18),
+  child: Text(
+    '|',
+    style: TextStyle(color: _track, fontSize: 32, fontWeight: FontWeight.w300),
+  ),
 );
 
 /// The distances: the range left, and the trip.
