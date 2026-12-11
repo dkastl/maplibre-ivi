@@ -19,18 +19,23 @@ import 'package:flutter/services.dart';
 import 'package:maplibre_ivi/maplibre_ivi.dart';
 import 'package:maplibre_ivi_vehicle/maplibre_ivi_vehicle.dart';
 
+import 'route_view.dart';
 import 'themes.dart';
 
 const String driveRouteAsset = 'assets/routes/imperial-palace-loop.geojson';
 
-/// The vehicle signal source for this run; see the file comment.
-Future<VehicleSignals> openVehicleSignals() async {
+/// The demo's route, with its stops.
+Future<DriveRoute> loadDriveRoute() async =>
+    DriveRoute.fromGeoJson(await rootBundle.loadString(driveRouteAsset));
+
+/// The vehicle signal source for this run; see the file comment. The
+/// built-in drive drives [route], loaded if not given.
+Future<VehicleSignals> openVehicleSignals([DriveRoute? route]) async {
   final String? address = Platform.environment['KUKSA_ADDRESS'];
   if (address != null && address.isNotEmpty) {
     return KuksaVehicleSignals(address);
   }
-  final String geojson = await rootBundle.loadString(driveRouteAsset);
-  return RouteDrive(DriveRoute.fromGeoJson(geojson));
+  return RouteDrive(route ?? await loadDriveRoute());
 }
 
 /// A chase camera close behind the vehicle, moved on every screen frame.
@@ -43,7 +48,7 @@ Future<VehicleSignals> openVehicleSignals() async {
 /// above the street the car came along, not swinging through buildings.
 ///
 /// Like a navigation app, the camera adapts to the drive: closer and lower
-/// in town and while a turn signal is on (a turn ahead), farther and
+/// in town and before a turn (a turn signal on, or [turnAhead]), farther and
 /// higher at speed, where it shows more of the road and the skyline. All
 /// three distances change by one factor ([closest] to [farthest]), so the
 /// car stays at the same place on screen, and slowly, over a few seconds.
@@ -72,6 +77,10 @@ class DriverCamera {
   /// 70 km/h and faster.
   final double closest, farthest;
   final Duration resumeAfter;
+
+  /// A turn is close ahead on the route; the camera closes in as for a
+  /// turn signal. Set from the route guidance, if there is a route.
+  bool turnAhead = false;
 
   /// Whether the camera follows the vehicle right now.
   final ValueNotifier<bool> following = ValueNotifier<bool>(true);
@@ -236,7 +245,9 @@ class DriverCamera {
     // The distance factor: from closest at 20 km/h to farthest at 70.
     // A feeder may send the lamp's on/off rather than a steady signal:
     // count a turn as going on for 1.5 s after the signal goes off.
-    if (s.indicatorLeft || s.indicatorRight) _turnUntilMs = _nowMs + 1500;
+    if (s.indicatorLeft || s.indicatorRight || turnAhead) {
+      _turnUntilMs = _nowMs + 1500;
+    }
     final bool turning = _nowMs < _turnUntilMs;
     final double target = turning
         ? closest
@@ -351,6 +362,14 @@ Future<String> _makeDrivingStyle(String baseUrl, MapTheme? theme) async {
     _absoluteUrls(style, base);
     final List<dynamic> layers = style['layers'] as List<dynamic>;
 
+    // The labels' font, for the route's stop names (route_view.dart).
+    final List<dynamic>? font = layers
+        .cast<Map<String, dynamic>>()
+        .map((Map<String, dynamic> l) => l['layout']?['text-font'])
+        .whereType<List<dynamic>>()
+        .where((List<dynamic> f) => f.every((dynamic e) => e is String))
+        .firstOrNull;
+
     // No labels: MapLibre draws them over 3D buildings, so from close
     // behind the car they show through walls.
     layers.removeWhere(
@@ -405,6 +424,7 @@ Future<String> _makeDrivingStyle(String baseUrl, MapTheme? theme) async {
     }
 
     if (theme != null) applyTheme(style, theme);
+    addRouteLayers(style, font: font);
 
     // A new file each time: nothing else can be writing it or have made it.
     final Directory dir = await Directory.systemTemp.createTemp(

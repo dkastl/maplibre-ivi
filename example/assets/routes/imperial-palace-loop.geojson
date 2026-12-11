@@ -5,7 +5,7 @@
    "type": "Feature",
    "properties": {
     "name": "Imperial Palace loop, Tokyo",
-    "description": "Gyoko-dori, Hibiya-dori, Harumi-dori, Uchibori-dori to Hanzomon, Daikancho-dori, back to Gyoko-dori. Driving route computed with OSRM.",
+    "description": "Gyoko-dori, Hibiya-dori, Harumi-dori, Uchibori-dori to Hanzomon, Daikancho-dori, back to Gyoko-dori. Driving route computed with OSRM. Stops: bus stops along the route from OpenStreetMap, on the side where the bus stops.",
     "distance_m": 6567,
     "attribution": "Route data © OpenStreetMap contributors, ODbL (https://www.openstreetmap.org/copyright)"
    },
@@ -948,6 +948,96 @@
       139.762747,
       35.681891
      ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "kind": "stop",
+    "name": "丸の内マイプラザ",
+    "name_en": "Marunouchi MY PLAZA"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     139.7615612,
+     35.6796122
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "kind": "stop",
+    "name": "日比谷",
+    "name_en": "Hibiya"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     139.7601799,
+     35.6758106
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "kind": "stop",
+    "name": "警視庁前",
+    "name_en": "Keishicho-mae"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     139.7518569,
+     35.6772367
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "kind": "stop",
+    "name": "三宅坂",
+    "name_en": "Miyakezaka"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     139.7441594,
+     35.6823434
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "kind": "stop",
+    "name": "毎日新聞",
+    "name_en": "Mainichi Shimbun"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     139.7578531,
+     35.6906427
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "kind": "stop",
+    "name": "東京駅丸の内北口",
+    "name_en": "Tokyo Station Marunouchi North Exit"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     139.7651043,
+     35.6824133
     ]
    }
   }

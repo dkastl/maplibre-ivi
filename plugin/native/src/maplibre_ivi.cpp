@@ -25,6 +25,8 @@
 #include <mln/renderer/renderer.hpp>
 #include <mln/renderer/renderer_frontend.hpp>
 #include <mln/storage/resource_options.hpp>
+#include <mln/style/conversion/geojson.hpp>
+#include <mln/style/sources/geojson_source.hpp>
 #include <mln/style/style.hpp>
 #include <mln/util/client_options.hpp>
 #include <mln/util/run_loop.hpp>
@@ -40,7 +42,9 @@
 #include <condition_variable>
 #include <functional>
 #include <memory>
+#include <map>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <algorithm>
 #include <cstddef>
@@ -334,10 +338,16 @@ void Backend::DeleteBuffers() {
   }
 }
 
-// Logs map events with MAPLIBRE_IVI_DEBUG=1; does nothing otherwise.
+// Logs map events with MAPLIBRE_IVI_DEBUG=1, and calls style_loaded (on the
+// map thread) each time a style has loaded.
 class DebugObserver final : public mln::MapObserver {
  public:
-  void onDidFinishLoadingStyle() override { MLIVI_DEBUG("style loaded"); }
+  std::function<void()> style_loaded;
+
+  void onDidFinishLoadingStyle() override {
+    MLIVI_DEBUG("style loaded");
+    if (style_loaded) style_loaded();
+  }
   void onDidFailLoadingMap(mln::MapLoadError, const std::string& msg) override {
     fprintf(stderr, "[maplibre_ivi] map failed to load: %s\n", msg.c_str());
   }
@@ -478,6 +488,20 @@ struct MlIviMap {
   std::unique_ptr<mln::Map> map;
   EGLContext context = EGL_NO_CONTEXT;
   EGLSurface surface = EGL_NO_SURFACE;
+
+  // GeoJSON set by the app, by source id (map thread only). Applied again
+  // after each style load, so the data survives a style change.
+  std::map<std::string, mln::GeoJSON> geojson;
+
+  // Puts the data of source id into the style, if the style has a GeoJSON
+  // source of that id (map thread only).
+  void ApplyGeoJson(const std::string& id) {
+    auto it = geojson.find(id);
+    if (it == geojson.end() || !map) return;
+    mln::style::Source* source = map->getStyle().getSource(id);
+    if (source == nullptr) return;
+    if (auto* g = source->as<mln::style::GeoJSONSource>()) g->setGeoJSON(it->second);
+  }
 
   // Posts fn to the map thread.
   template <typename Fn>
@@ -621,6 +645,9 @@ void MapThread(MlIviMap* m, MlIviMapOptions options, std::string style_url,
 
   mln::ResourceOptions resource_options;
   if (!cache_path.empty()) resource_options.withCachePath(cache_path);
+  m->observer.style_loaded = [m] {
+    for (const auto& entry : m->geojson) m->ApplyGeoJson(entry.first);
+  };
   m->map = std::make_unique<mln::Map>(
       *m->frontend, m->observer,
       mln::MapOptions().withSize(logical).withPixelRatio(ratio),
@@ -838,6 +865,25 @@ MLIVI_EXPORT void mlivi_map_look_at(MlIviMap* m, double eye_latitude,
     camera.lookAtPoint(mln::LatLng{target_latitude, target_longitude});
     m->map->setFreeCameraOptions(camera);
   });
+}
+
+MLIVI_EXPORT int mlivi_map_set_geojson(MlIviMap* m, const char* source_id,
+                                      const char* geojson) {
+  if (m == nullptr || source_id == nullptr || geojson == nullptr) return 0;
+  mln::style::conversion::Error error;
+  std::optional<mln::GeoJSON> parsed =
+      mln::style::conversion::parseGeoJSON(geojson, error);
+  if (!parsed) {
+    SetError("set_geojson: " + error.message);
+    return 0;
+  }
+  std::string id(source_id);
+  auto data = std::make_shared<mln::GeoJSON>(std::move(*parsed));
+  m->Post([m, id, data] {
+    m->geojson[id] = std::move(*data);
+    m->ApplyGeoJson(id);
+  });
+  return 1;
 }
 
 MLIVI_EXPORT void mlivi_map_move_by(MlIviMap* m, double dx, double dy) {

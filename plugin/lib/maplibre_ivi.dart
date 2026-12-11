@@ -115,6 +115,23 @@ class MapLibreMapController {
     return true;
   }
 
+  /// Sets the data of the style's GeoJSON source [sourceId] to [geojson]
+  /// (GeoJSON text). The style declares the source; the data stays across
+  /// style changes. Returns false if the map is not ready, the text is not
+  /// valid GeoJSON, or the library is older than this call.
+  bool setGeoJson(String sourceId, String geojson) {
+    final set = Bindings.instance.setGeoJson;
+    if (!isReady || set == null) return false;
+    final Pointer<Utf8> id = sourceId.toNativeUtf8();
+    final Pointer<Utf8> data = geojson.toNativeUtf8();
+    try {
+      return set(_map, id, data) != 0;
+    } finally {
+      malloc.free(id);
+      malloc.free(data);
+    }
+  }
+
   /// Turns the view by [degrees] (positive turns it to the right, like a
   /// higher compass heading).
   void bearingBy(double degrees) {

@@ -46,7 +46,8 @@ void main() {
     final double km = lap.last.traveledDistance! - lap.first.traveledDistance!;
     expect(km, closeTo(lengthKm, 0.03), reason: 'one lap of the route');
     expect(worst, lessThanOrEqualTo(1.6 + 1e-9)); // the braking limit
-    expect(worstBeforeStop, lessThan(5));
+    // The last 50 ms step before standstill ends from about 4 to 5 km/h.
+    expect(worstBeforeStop, lessThan(5.5));
   });
 
   test('speed and engine speed vary; some lights are red', () {
@@ -82,7 +83,7 @@ void main() {
     expect(fast, greaterThan(0.15), reason: 'about 60 on the long roads');
     expect(top, lessThan(72));
     expect(sd, greaterThan(5), reason: 'not a constant cruise');
-    expect(stops, greaterThan(1), reason: 'red lights and the lap end');
+    expect(stops, greaterThan(7), reason: "the 6 stops, red lights, lap end");
     expect(rpms.length, greaterThan(15));
   });
 

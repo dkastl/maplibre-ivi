@@ -7,11 +7,50 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'route_line.dart';
 import 'state.dart';
 
-/// A route as a line of (latitude, longitude) points.
+/// A stop as given in a route file: a name and where the stop sign stands.
+class StopPoint {
+  const StopPoint(this.name, this.latitude, this.longitude, {this.nameEn});
+
+  final String name;
+
+  /// The name in English, if the file has one.
+  final String? nameEn;
+  final double latitude, longitude;
+}
+
+/// A stop placed on its route.
+class RouteStop {
+  const RouteStop({
+    required this.name,
+    this.nameEn,
+    required this.latitude,
+    required this.longitude,
+    required this.along,
+    required this.offset,
+  });
+
+  final String name;
+  final String? nameEn;
+
+  /// Where the stop sign stands.
+  final double latitude, longitude;
+
+  /// Where the vehicle stops: metres along the route.
+  final double along;
+
+  /// How far the sign is from the route line, metres: positive on the left
+  /// (seen in the driving direction), negative on the right.
+  final double offset;
+}
+
+/// A route as a line of (latitude, longitude) points, a closed loop, with
+/// the stops along it.
 class DriveRoute {
-  DriveRoute(List<(double, double)> points) : _points = _closeLoop(points) {
+  DriveRoute(List<(double, double)> points, {List<StopPoint> stops = const []})
+    : _points = _closeLoop(points) {
     if (points.length < 2) {
       throw ArgumentError('a route needs at least two points');
     }
@@ -26,16 +65,70 @@ class DriveRoute {
         'from its start',
       );
     }
+    line = RouteLine(_points);
+    this.stops = <RouteStop>[for (final StopPoint p in stops) _place(p)]
+      ..sort((RouteStop a, RouteStop b) => a.along.compareTo(b.along));
+  }
+
+  /// The route in metres.
+  late final RouteLine line;
+
+  /// The stops, in route order.
+  late final List<RouteStop> stops;
+
+  RouteStop _place(StopPoint p) {
+    final (double x, double y) = line.toXY(p.latitude, p.longitude);
+    final RouteMatch m = line.match(x, y);
+    if (m.distance > 40) {
+      throw ArgumentError(
+        'stop "${p.name}" is ${m.distance.round()} m '
+        'from the route (more than 40 m)',
+      );
+    }
+    // Which side: the sign relative to the road's direction there.
+    final (double rx, double ry) = line.pointAt(m.along);
+    final double h = line.headingAt(m.along);
+    final double cross = math.sin(h) * (y - ry) - math.cos(h) * (x - rx);
+    return RouteStop(
+      name: p.name,
+      nameEn: p.nameEn,
+      latitude: p.latitude,
+      longitude: p.longitude,
+      along: m.along,
+      offset: cross >= 0 ? m.distance : -m.distance,
+    );
   }
 
   /// Reads the first LineString of a GeoJSON FeatureCollection, Feature or
-  /// geometry.
+  /// geometry, and the stops of a FeatureCollection: its Point features
+  /// with the property "kind": "stop", a "name" and optionally "name_en".
   factory DriveRoute.fromGeoJson(String text) {
     Object? node = jsonDecode(text);
+    final List<StopPoint> stops = <StopPoint>[];
+    if (node is Map<String, dynamic> && node['type'] == 'FeatureCollection') {
+      final List<dynamic> features = node['features'] as List<dynamic>;
+      for (final dynamic f in features) {
+        final dynamic g = f['geometry'];
+        final dynamic props = f['properties'];
+        if (g is! Map<String, dynamic> || g['type'] != 'Point') continue;
+        if (props is! Map<String, dynamic> || props['kind'] != 'stop') continue;
+        final List<dynamic> c = g['coordinates'] as List<dynamic>;
+        stops.add(
+          StopPoint(
+            (props['name'] as String?) ?? 'Stop ${stops.length + 1}',
+            (c[1] as num).toDouble(),
+            (c[0] as num).toDouble(),
+            nameEn: props['name_en'] as String?,
+          ),
+        );
+      }
+      node = features.firstWhere(
+        (dynamic f) => f['geometry']?['type'] == 'LineString',
+        orElse: () => throw const FormatException('no LineString in GeoJSON'),
+      );
+    }
     while (node is Map<String, dynamic>) {
       switch (node['type']) {
-        case 'FeatureCollection':
-          node = (node['features'] as List<dynamic>).first;
         case 'Feature':
           node = node['geometry'];
         case 'LineString':
@@ -43,7 +136,7 @@ class DriveRoute {
             for (final dynamic c in node['coordinates'] as List<dynamic>)
               ((c[1] as num).toDouble(), (c[0] as num).toDouble()),
           ];
-          return DriveRoute(points);
+          return DriveRoute(points, stops: stops);
         default:
           throw FormatException('no LineString in GeoJSON: ${node['type']}');
       }
@@ -66,7 +159,8 @@ class DriveRoute {
 ///
 /// The speed follows a profile computed once: at most [cruiseSpeed], slower
 /// in bends (lateral acceleration [maxLateral]), braking and accelerating at
-/// realistic rates, and a stop of [stopSeconds] at the start of each lap.
+/// realistic rates, a stop of [stopSeconds] at the start of each lap, and
+/// one of [stopDwell] seconds at each stop of the route.
 class RouteDrive implements VehicleSignals {
   RouteDrive(
     this.route, {
@@ -76,6 +170,7 @@ class RouteDrive implements VehicleSignals {
     this.maxAccel = 1.2,
     this.maxBrake = 1.6,
     this.stopSeconds = 4,
+    this.stopDwell = 12,
     this.tick = const Duration(milliseconds: 50),
     this.timeScale = 1,
     this.redLightChance = 0.5,
@@ -107,6 +202,10 @@ class RouteDrive implements VehicleSignals {
   final double maxBrake;
 
   final double stopSeconds;
+
+  /// Seconds standing at each stop of the route, for people to get on and
+  /// off.
+  final double stopDwell;
   final Duration tick;
 
   /// Plays the drive faster (2 = twice as fast) for quick checks.
@@ -114,15 +213,11 @@ class RouteDrive implements VehicleSignals {
 
   static const double _sample = 5; // metres between profile samples
 
-  late final double _lat0;
-  late final double _mPerDegLat;
-  late final double _mPerDegLon;
-  late final List<(double, double)> _xy; // metres east, north
-  late final List<double> _cum; // distance along the route, metres
+  RouteLine get _line => route.line;
   late final List<double> _profile; // m/s at each sample
   /// Turns: from and to (metres along the route) and the side.
   late final List<(double, double, bool)> _turns;
-  late final double _length;
+  double get _length => _line.length;
 
   final StreamController<VehicleState> _controller =
       StreamController<VehicleState>.broadcast();
@@ -137,13 +232,13 @@ class RouteDrive implements VehicleSignals {
   double _a = 0; // m/s², the last change of speed
   int _gear = 0;
   double _rpm = 750;
-  bool _atLight = false; // standing at a red light (not at the lap end)
+  bool _atLight = false; // standing at a red light (not at a stop)
 
   final math.Random _random;
 
-  /// Red lights of this lap: where the car stops (metres) and for how long
-  /// (seconds), in route order.
-  final List<(double, double)> _stops = <(double, double)>[];
+  /// Where the car stops this lap, in route order: at red lights and the
+  /// route's stops. Metres along, seconds, and whether it is a light.
+  final List<(double, double, bool)> _stops = <(double, double, bool)>[];
 
   /// Odometer at the start, km, and range with a full tank, km.
   static const double _odometerStart = 12480;
@@ -173,21 +268,9 @@ class RouteDrive implements VehicleSignals {
   }
 
   void _prepare() {
-    final List<(double, double)> p = route.points;
-    _lat0 = p.first.$1;
-    _mPerDegLat = 111320;
-    _mPerDegLon = 111320 * math.cos(_lat0 * math.pi / 180);
-    _xy = <(double, double)>[
-      for (final (double lat, double lon) in p)
-        ((lon - p.first.$2) * _mPerDegLon, (lat - _lat0) * _mPerDegLat),
+    _turns = <(double, double, bool)>[
+      for (final RouteTurn t in _line.findTurns()) (t.from, t.to, t.right),
     ];
-    _cum = <double>[0];
-    for (int i = 1; i < _xy.length; i++) {
-      _cum.add(_cum.last + _dist(_xy[i - 1], _xy[i]));
-    }
-    _length = _cum.last;
-
-    _turns = _findTurns();
     // City or open road: long stretches between corners are the wide
     // roads. 0 up to 150 m between turn signals (corners about 200 m
     // apart), 1 from 500 m (about 550 m).
@@ -230,8 +313,8 @@ class RouteDrive implements VehicleSignals {
     for (int i = 0; i < n; i++) {
       final double s = i * _sample;
       final double turn = _angleDiff(
-        _headingAt(s + 15),
-        _headingAt(s - 15),
+        _line.headingAt(s + 15),
+        _line.headingAt(s - 15),
       ).abs();
       if (turn > 1e-3) {
         final double radius = 30 / turn; // arc length / angle
@@ -253,41 +336,6 @@ class RouteDrive implements VehicleSignals {
       );
     }
     _profile = limit;
-  }
-
-  /// The turns of the route, where the road turns by more than 45° within
-  /// 40 m (crossings and corners, not gentle bends). The signal starts 40 m
-  /// before the turn and stops when it is done.
-  List<(double, double, bool)> _findTurns() {
-    const double threshold = 45 * math.pi / 180;
-    final List<(double, double, bool)> turns = <(double, double, bool)>[];
-    double? first, last;
-    bool side = false;
-    void finish() {
-      // Detection sees a corner about 20 m early (its window reaches 20 m
-      // ahead) and about 20 m late: on 40 m before it, off 10 m after it.
-      if (first != null) turns.add((first! - 20, last! - 10, side));
-      first = null;
-    }
-
-    for (double s = 0; s < _length; s += 2) {
-      final double turn = _angleDiff(
-        _headingAt(s + 20, 10),
-        _headingAt(s - 20, 10),
-      );
-      if (turn.abs() <= threshold) continue;
-      final bool isRight = turn > 0;
-      if (first != null && isRight == side && s - last! <= 30) {
-        last = s;
-      } else {
-        finish();
-        first = s;
-        last = s;
-        side = isRight;
-      }
-    }
-    finish();
-    return turns;
   }
 
   void _step() {
@@ -330,8 +378,10 @@ class RouteDrive implements VehicleSignals {
       if (_s >= stopAt - 0.05) {
         _v = 0;
         if (_stops.isNotEmpty) {
-          _stopLeft = _stops.removeAt(0).$2; // wait for green
-          _atLight = true;
+          // Wait for green, or for people to get on and off.
+          final (double _, double wait, bool light) = _stops.removeAt(0);
+          _stopLeft = wait;
+          _atLight = light;
         } else {
           _s -= _length;
           _stopLeft = stopSeconds;
@@ -375,23 +425,35 @@ class RouteDrive implements VehicleSignals {
   }
 
   /// Decides which traffic lights at the turns are red this lap, and for
-  /// how long: the car stops 8 m before the corner.
+  /// how long: the car stops 8 m before the corner. It also stops at each
+  /// of the route's stops; a light shortly after one is green.
   void _newLap() {
     _stops.clear();
+    for (final RouteStop stop in route.stops) {
+      if (stop.along < 60 || stop.along > _length - 30) continue;
+      _stops.add((stop.along, stopDwell, false));
+    }
     for (final (double from, double _, bool _) in _turns) {
       final double corner = from + 40;
       if (corner < 60 || corner > _length - 30) continue;
-      if (_random.nextDouble() < redLightChance) {
-        _stops.add((corner - 8, 4 + _random.nextDouble() * 10));
+      final bool nearStop = route.stops.any(
+        (RouteStop s) => corner - s.along > -20 && corner - s.along < 60,
+      );
+      if (_random.nextDouble() < redLightChance && !nearStop) {
+        _stops.add((corner - 8, 4 + _random.nextDouble() * 10, true));
       }
     }
+    _stops.sort(
+      ((double, double, bool) a, (double, double, bool) b) =>
+          a.$1.compareTo(b.$1),
+    );
   }
 
   VehicleState _stateAt(double s, double v) {
-    final (double x, double y) = _pointAt(s);
+    final (double x, double y) = _line.pointAt(s);
     // The direction of the road over 40 m around the car: small kinks in the
     // route line would otherwise swing the heading-up map left and right.
-    final double heading = _headingAt(s + 5, 20);
+    final double heading = _line.headingAt(s + 5, 20);
     final double kmh = v * 3.6;
     final int gear = _gear;
     final double rpm = _rpm;
@@ -412,9 +474,10 @@ class RouteDrive implements VehicleSignals {
         }
       }
     }
+    final (double lat, double lon) = _line.toLatLon(x, y);
     return VehicleState(
-      latitude: _lat0 + y / _mPerDegLat,
-      longitude: route.points.first.$2 + x / _mPerDegLon,
+      latitude: lat,
+      longitude: lon,
       heading: (heading * 180 / math.pi) % 360,
       speed: kmh,
       engineSpeed: rpm,
@@ -434,37 +497,6 @@ class RouteDrive implements VehicleSignals {
     if (i >= _profile.length - 1) return _profile.last;
     return _profile[i] + (_profile[i + 1] - _profile[i]) * (f - i);
   }
-
-  /// Point at distance s (wraps around the loop).
-  (double, double) _pointAt(double s) {
-    s = s % _length;
-    int lo = 0, hi = _cum.length - 1;
-    while (hi - lo > 1) {
-      final int mid = (lo + hi) >> 1;
-      if (_cum[mid] <= s) {
-        lo = mid;
-      } else {
-        hi = mid;
-      }
-    }
-    final double seg = _cum[hi] - _cum[lo];
-    final double t = seg > 0 ? (s - _cum[lo]) / seg : 0;
-    return (
-      _xy[lo].$1 + (_xy[hi].$1 - _xy[lo].$1) * t,
-      _xy[lo].$2 + (_xy[hi].$2 - _xy[lo].$2) * t,
-    );
-  }
-
-  /// Compass heading in radians (clockwise from north) from s - half to
-  /// s + half.
-  double _headingAt(double s, [double half = 6]) {
-    final (double x0, double y0) = _pointAt(s - half);
-    final (double x1, double y1) = _pointAt(s + half);
-    return math.atan2(x1 - x0, y1 - y0);
-  }
-
-  static double _dist((double, double) a, (double, double) b) =>
-      math.sqrt(math.pow(b.$1 - a.$1, 2) + math.pow(b.$2 - a.$2, 2));
 
   static double _angleDiff(double a, double b) {
     double d = a - b;
