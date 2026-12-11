@@ -68,12 +68,14 @@ const Map<MapTheme, Map<String, dynamic>> _lights =
         'intensity': 0.35,
         'position': <num>[1.15, 210, 30],
       },
-      // Bluish moonlight from the south, halfway up the sky.
+      // Bluish city light from behind the viewer, a little to the left
+      // (anchored to the screen): the building faces you look at are lit,
+      // so the skyline stands out against the dark sky.
       MapTheme.night: <String, dynamic>{
-        'anchor': 'map',
+        'anchor': 'viewport',
         'color': '#a9bcff',
-        'intensity': 0.3,
-        'position': <num>[1.5, 180, 45],
+        'intensity': 0.4,
+        'position': <num>[1.5, 200, 60],
       },
       // A low sun from the west.
       MapTheme.golden: <String, dynamic>{
@@ -97,8 +99,9 @@ const Map<MapTheme, _Palette> _palettes = <MapTheme, _Palette>{
     minor: '#b98a4c',
     path: '#5c4f3e',
     rail: '#363b47',
-    building: '#2f3647',
-    building3d: '#465069',
+    // Lighter than the ground and the sky, so the skyline stands out.
+    building: '#343c50',
+    building3d: '#64729a',
   ),
   // Warm ground and buildings, as in the light of a low sun.
   MapTheme.golden: _Palette(

@@ -42,6 +42,12 @@ Future<VehicleSignals> openVehicleSignals() async {
 /// and [up] metres above it, looking at the road [ahead] metres in front:
 /// above the street the car came along, not swinging through buildings.
 ///
+/// Like a navigation app, the camera adapts to the drive: closer and lower
+/// in town and while a turn signal is on (a turn ahead), farther and
+/// higher at speed, where it shows more of the road and the skyline. All
+/// three distances change by one factor ([closest] to [farthest]), so the
+/// car stays at the same place on screen, and slowly, over a few seconds.
+///
 /// Panning, zooming or turning the map pauses following ([following] turns
 /// false); it resumes after [resumeAfter] without gestures, or with
 /// [resume].
@@ -51,6 +57,8 @@ class DriverCamera {
     this.back = 40,
     this.up = 16,
     this.ahead = 50,
+    this.closest = 0.8,
+    this.farthest = 1.4,
     this.resumeAfter = const Duration(seconds: 15),
   }) {
     // Runs only while the camera has somewhere to go (see _wake).
@@ -59,6 +67,10 @@ class DriverCamera {
 
   final MapLibreMapController controller;
   final double back, up, ahead;
+
+  /// The distance factor at walking pace or with a turn signal on, and at
+  /// 70 km/h and faster.
+  final double closest, farthest;
   final Duration resumeAfter;
 
   /// Whether the camera follows the vehicle right now.
@@ -85,6 +97,7 @@ class DriverCamera {
   bool _settled = false; // the camera shows the newest point
   int _generation = -1; // the map the camera was placed on
   double? _heading; // the camera's own heading, smoothed over time
+  double? _distance; // the distance factor, smoothed over time
   Duration _lastFrame = Duration.zero;
 
   void _wake() {
@@ -219,7 +232,19 @@ class DriverCamera {
     double dh = (s.heading - (_heading ?? s.heading)) % 360;
     if (dh > 180) dh -= 360;
     _heading = ((_heading ?? s.heading) + dh * (1 - math.exp(-dt / tau))) % 360;
-    if (playAt >= _track.last.$1 && dh.abs() < 0.05) _settled = true;
+    // The distance factor: from closest at 20 km/h to farthest at 70.
+    final bool turning = s.indicatorLeft || s.indicatorRight;
+    final double target = turning
+        ? closest
+        : closest +
+              (farthest - closest) * ((s.speed - 20) / 50).clamp(0.0, 1.0);
+    final double d0 = _distance ?? target;
+    final double dd = target - d0;
+    // Closer within about 1.5 s (before a turn), farther over 4 s.
+    _distance = d0 + dd * (1 - math.exp(-dt / (dd < 0 ? 1.5 : 4)));
+    if (playAt >= _track.last.$1 && dh.abs() < 0.05 && dd.abs() < 0.002) {
+      _settled = true;
+    }
     final double h = _heading! * math.pi / 180;
     const double mPerDegLat = 111320;
     final double mPerDegLon = 111320 * math.cos(s.latitude * math.pi / 180);
@@ -227,12 +252,13 @@ class DriverCamera {
       s.latitude + metres * math.cos(h) / mPerDegLat,
       s.longitude + metres * math.sin(h) / mPerDegLon,
     );
-    final (double eyeLat, double eyeLon) = offset(-back);
-    final (double lookLat, double lookLon) = offset(ahead);
+    final double k = _distance!;
+    final (double eyeLat, double eyeLon) = offset(-back * k);
+    final (double lookLat, double lookLon) = offset(ahead * k);
     final bool done = controller.lookAt(
       eyeLatitude: eyeLat,
       eyeLongitude: eyeLon,
-      eyeAltitude: up,
+      eyeAltitude: up * k,
       targetLatitude: lookLat,
       targetLongitude: lookLon,
     );
