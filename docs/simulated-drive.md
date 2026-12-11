@@ -119,7 +119,7 @@ sequence:
    there with the doors open (with the hazard signal on; not standard for
    route buses in Japan, so the feeder does it only on request). They go
    off when the doors close, for the indicator.
-4. **Doors closed.** Once the doors have closed again, a quiet check and
+4. **Doors closed.** Once the doors have closed again, a green check and
    「ドア閉」 / "Doors closed". It only says that the doors are closed and no
    one asked to stop. It is not a signal to go: when to go is the driver's
    call, after looking.
