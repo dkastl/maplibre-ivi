@@ -86,8 +86,8 @@ class RouteDrive implements VehicleSignals {
 
   final DriveRoute route;
 
-  /// Average km/h on straight roads; it varies along the route by about
-  /// ±25 %, as traffic and the road do.
+  /// Average km/h on straight roads; it varies along the route by up to
+  /// ±30 %, as traffic and the road do.
   final double cruiseSpeed;
 
   /// The chance that a traffic light at a turn is red, each lap.
@@ -130,6 +130,7 @@ class RouteDrive implements VehicleSignals {
   double _trip = 0; // km driven since the start
   double _a = 0; // m/s², the last change of speed
   int _gear = 0;
+  double _rpm = 750;
   bool _atLight = false; // standing at a red light (not at the lap end)
 
   final math.Random _random;
@@ -292,8 +293,11 @@ class RouteDrive implements VehicleSignals {
       } else {
         _v = math.max(target, _v - maxBrake * dt);
       }
-      _s += _v * dt;
-      _trip += _v * dt / 1000;
+      // Never past the stop, even after a long step (a stall, a big
+      // timeScale): the car stops there and nothing is skipped.
+      final double moved = math.min(_v * dt, math.max(0.0, stopAt - _s));
+      _s += moved;
+      _trip += moved / 1000;
       if (_v > 0) _atLight = false;
       if (_s >= stopAt - 0.05) {
         _v = 0;
@@ -308,7 +312,38 @@ class RouteDrive implements VehicleSignals {
       }
     }
     if (dt > 0) _a = (_v - before) / dt;
+    _updateEngine(_v * 3.6);
     return _stateAt(_s, _v);
+  }
+
+  /// Gear and engine speed for [kmh]: changes state, so only [advance] calls
+  /// it (the [current] getter must not).
+  void _updateEngine(double kmh) {
+    // An automatic gearbox: shifts up at the top of a gear's band, later
+    // when speeding up hard, and down a little below it, so it doesn't hunt.
+    const List<double> upAt = <double>[0, 18, 32, 46, 62, 999];
+    if (kmh < 0.5) {
+      _gear = 0;
+    } else {
+      if (_gear == 0) _gear = 1;
+      final double late = _a > 0.6 ? 6 : 0;
+      while (_gear < 5 && kmh > upAt[_gear] + late) {
+        _gear++;
+      }
+      while (_gear > 1 && kmh < upAt[_gear - 1] - 4) {
+        _gear--;
+      }
+    }
+    const List<double> rpmPerKmh = <double>[0, 110, 62, 44, 34, 28];
+    // The engine revs higher under load, lower when coasting or braking,
+    // and never quite still.
+    final double load = _a.clamp(-1.0, 1.2) * (_a > 0 ? 450 : 200);
+    _rpm = _gear == 0
+        ? 720 + _random.nextDouble() * 60
+        : math.max(
+            800,
+            900 + kmh * rpmPerKmh[_gear] + load + _random.nextDouble() * 40,
+          );
   }
 
   /// Decides which traffic lights at the turns are red this lap, and for
@@ -330,32 +365,8 @@ class RouteDrive implements VehicleSignals {
     // route line would otherwise swing the heading-up map left and right.
     final double heading = _headingAt(s + 5, 20);
     final double kmh = v * 3.6;
-    // An automatic gearbox: shifts up at the top of a gear's band, later
-    // when speeding up hard, and down a little below it, so it doesn't hunt.
-    const List<double> upAt = <double>[0, 18, 32, 46, 62, 999];
-    if (kmh < 0.5) {
-      _gear = 0;
-    } else {
-      if (_gear == 0) _gear = 1;
-      final double late = _a > 0.6 ? 6 : 0;
-      while (_gear < 5 && kmh > upAt[_gear] + late) {
-        _gear++;
-      }
-      while (_gear > 1 && kmh < upAt[_gear - 1] - 4) {
-        _gear--;
-      }
-    }
     final int gear = _gear;
-    const List<double> rpmPerKmh = <double>[0, 110, 62, 44, 34, 28];
-    // The engine revs higher under load, lower when coasting or braking,
-    // and never quite still.
-    final double load = _a.clamp(-1.0, 1.2) * (_a > 0 ? 450 : 200);
-    final double rpm = gear == 0
-        ? 720 + _random.nextDouble() * 60
-        : math.max(
-            800,
-            900 + kmh * rpmPerKmh[gear] + load + _random.nextDouble() * 40,
-          );
+    final double rpm = _rpm;
     // Blink from shortly before a turn until it is done. A turn right after
     // the lap start is signalled once the car pulls away, not while it rolls
     // to the stop at the end of the lap, as a driver would.

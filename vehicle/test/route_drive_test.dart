@@ -99,17 +99,9 @@ void main() {
       final VehicleState s = lap[i];
       final VehicleState? p = i > 0 ? lap[i - 1] : null;
       expect(s.indicatorLeft && s.indicatorRight, isFalse);
-      // Count a signal once, also when the car waits at a red light in it.
-      if (s.indicatorLeft &&
-          !(p?.indicatorLeft ?? false) &&
-          (p == null || p.speed > 0)) {
-        left++;
-      }
-      if (s.indicatorRight &&
-          !(p?.indicatorRight ?? false) &&
-          (p == null || p.speed > 0)) {
-        right++;
-      }
+      // The signal stays on at a red light, so each turn counts once.
+      if (s.indicatorLeft && !(p?.indicatorLeft ?? false)) left++;
+      if (s.indicatorRight && !(p?.indicatorRight ?? false)) right++;
     }
     // ignore: avoid_print
     print('left turns signalled: $left, right: $right');

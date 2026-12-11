@@ -46,13 +46,14 @@ computed once with OSRM from OpenStreetMap data (© OpenStreetMap
 contributors, ODbL).
 
 The simulation (`vehicle/lib/src/route_drive.dart`) computes a speed profile
-along the route: about 45 km/h on average, varying along the road by about
-±25 %, slower in bends (at most 1.8 m/s² sideways), braking at 1.6 m/s² and
+along the route: about 45 km/h on average, varying along the road by up to
+±30 %, slower in bends (at most 1.8 m/s² sideways), braking at 1.6 m/s² and
 speeding up at 1.2 m/s². Each lap, about half of the traffic lights at the
 turns are red: the car stops 8 m before the corner for 4 to 14 seconds. It
 also stops at the end of each lap for 4 seconds. An automatic five-speed
 gearbox (shifting later when speeding up hard) gives the engine speed, which
-rises under load and drops when coasting. A seed makes a drive repeatable.
+rises under load and drops when coasting. A seed makes a drive repeatable when it is stepped with a fixed time step
+(as the tests do; live, the steps follow the clock).
 The car stays on the road because it only ever moves along the route line.
 Its heading is the direction of the road from 15 m behind to 25 m ahead, so
 small kinks in the route line don't swing the heading-up map. A route whose
@@ -73,9 +74,17 @@ street the car drove along, so it doesn't swing through buildings in turns,
 and it shows the street towards the horizon. The car stays at a fixed place
 on screen, which follows from that geometry.
 
-Positions arrive about ten times a second. On every screen frame the camera
-moves on between the last two positions, over the time the last gap took: it
-is one update behind, but never jumps or stops between updates.
+Positions arrive ten times a second from the feeder (twenty from the
+built-in drive). On every screen frame the camera moves on between the last
+two positions, over the time the last gap took: it is one update behind, but
+never jumps or stops between updates. Its heading follows the road's with a
+time constant of half a second: the eye sits far behind the car, and small
+steps of the heading would otherwise swing it sideways. The frame ticker runs
+only while the camera still has somewhere to go.
+
+The feeder publishes each update's position last. The app reports a new
+position once latitude and longitude with the same new timestamp are in, so
+the rest of that update is there too.
 
 Panning, zooming or turning the map stops following; a Follow button brings
 the camera back, and it comes back by itself after 15 seconds without

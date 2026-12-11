@@ -166,7 +166,8 @@ class KuksaVehicleSignals implements VehicleSignals {
     if (!_hasPosition) return;
     // A feeder publishes the signals one by one. Never report a new latitude
     // with the old longitude: report as soon as both carry the same new
-    // timestamp, the feeder's mark of one update.
+    // timestamp, the feeder's mark of one update. KuksaPublisher sends the
+    // position last, so the rest of that update is in by then.
     if (_latStamp != null &&
         _latStamp == _lonStamp &&
         _latStamp != _sentStamp) {
@@ -230,15 +231,22 @@ class KuksaPublisher {
       if (s.airTemperature != null)
         (VssPath.airTemperature, Value(float: s.airTemperature)),
     ];
-    await Future.wait(<Future<PublishValueResponse>>[
-      for (final (String path, Value v) in values)
-        _client.publishValue(
-          PublishValueRequest(
-            signalId: SignalID(path: path),
-            dataPoint: dp(v),
-          ),
-        ),
-    ]);
+    Future<void> send(Iterable<(String, Value)> batch) =>
+        Future.wait(<Future<PublishValueResponse>>[
+          for (final (String path, Value v) in batch)
+            _client.publishValue(
+              PublishValueRequest(
+                signalId: SignalID(path: path),
+                dataPoint: dp(v),
+              ),
+            ),
+        ]);
+    // The position last: a subscriber that reports once latitude and
+    // longitude of an update are in then has the rest of it too.
+    bool isPosition((String, Value) e) =>
+        e.$1 == VssPath.latitude || e.$1 == VssPath.longitude;
+    await send(values.where((e) => !isPosition(e)));
+    await send(values.where(isPosition));
   }
 
   Future<void> close() => _ch.shutdown();

@@ -105,8 +105,7 @@ class _ClusterPageState extends State<ClusterPage> {
     if (s.traveledDistance != null) {
       // Start the trip at the first value, and again if the odometer goes
       // back (a feeder restarted, or a stale value from before).
-      if (_odometerAtStart == null ||
-          s.traveledDistance! < _odometerAtStart!) {
+      if (_odometerAtStart == null || s.traveledDistance! < _odometerAtStart!) {
         _odometerAtStart = s.traveledDistance;
       }
       _trip.value =
@@ -165,19 +164,7 @@ class _ClusterPageState extends State<ClusterPage> {
             ),
           ),
         const Positioned.fill(child: IgnorePointer(child: _SideShade())),
-        Positioned.fill(
-          child: IgnorePointer(
-            child: ValueListenableBuilder<bool>(
-              valueListenable: _camera.following,
-              builder: (_, bool following, _) => following
-                  ? Align(
-                      alignment: Alignment(0, 2 * _camera.vehicleY - 1),
-                      child: const VehicleMarker(size: 52),
-                    )
-                  : const SizedBox.shrink(),
-            ),
-          ),
-        ),
+        Positioned.fill(child: VehicleOverlay(camera: _camera, size: 52)),
         Positioned(
           left: 40,
           top: (720 - gauge) / 2,

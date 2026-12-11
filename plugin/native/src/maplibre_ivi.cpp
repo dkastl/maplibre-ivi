@@ -588,6 +588,8 @@ void MapThread(MlIviMap* m, MlIviMapOptions options, std::string style_url,
       resource_options);
   // Up to 85 degrees of tilt (MapLibre's default stops at 60), for a view
   // from the driver's seat.
+  // 85°: the example's chase camera (DriverCamera) looks at the road at
+  // about 80°; lower this and its eye, and the drawn car, move.
   m->map->setBounds(mln::BoundOptions().withMaxPitch(85));
   m->map->jumpTo(mln::CameraOptions()
                      .withCenter(mln::LatLng{options.latitude, options.longitude})

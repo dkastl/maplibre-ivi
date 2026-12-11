@@ -30,7 +30,18 @@ class MapCamera {
 
 /// Gives access to a [MapLibreMap] once it has been created.
 class MapLibreMapController {
-  Pointer<MlIviMap> _map = nullptr;
+  Pointer<MlIviMap> __map = nullptr;
+  int _generation = 0;
+
+  Pointer<MlIviMap> get _map => __map;
+  set _map(Pointer<MlIviMap> map) {
+    if (map != nullptr && map != __map) _generation++;
+    __map = map;
+  }
+
+  /// Goes up each time a new map is attached (created anew after a removal
+  /// or a pixel ratio change, which starts at its initial camera).
+  int get generation => _generation;
 
   bool get isReady => _map != nullptr;
 

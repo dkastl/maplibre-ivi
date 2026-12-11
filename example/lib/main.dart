@@ -193,19 +193,7 @@ class _MapPageState extends State<MapPage> {
   /// The car, its turn signals and the follow button over the map.
   List<Widget> _driveOverlay(DriverCamera camera) {
     return <Widget>[
-      Positioned.fill(
-        child: IgnorePointer(
-          child: ValueListenableBuilder<bool>(
-            valueListenable: camera.following,
-            builder: (_, bool following, _) => following
-                ? Align(
-                    alignment: Alignment(0, 2 * camera.vehicleY - 1),
-                    child: const VehicleMarker(),
-                  )
-                : const SizedBox.shrink(),
-          ),
-        ),
-      ),
+      Positioned.fill(child: VehicleOverlay(camera: camera)),
       Positioned(
         top: 12,
         left: 0,
@@ -277,22 +265,34 @@ class _MapPageState extends State<MapPage> {
                             ),
                             IconButton(
                               tooltip: 'Turn left',
-                              onPressed: () => _controller.bearingBy(-15),
+                              onPressed: () {
+                                _camera?.pause();
+                                _controller.bearingBy(-15);
+                              },
                               icon: const Icon(Icons.rotate_left),
                             ),
                             IconButton(
                               tooltip: 'Turn right',
-                              onPressed: () => _controller.bearingBy(15),
+                              onPressed: () {
+                                _camera?.pause();
+                                _controller.bearingBy(15);
+                              },
                               icon: const Icon(Icons.rotate_right),
                             ),
                             IconButton(
                               tooltip: 'Less tilt',
-                              onPressed: () => _controller.pitchBy(-10),
+                              onPressed: () {
+                                _camera?.pause();
+                                _controller.pitchBy(-10);
+                              },
                               icon: const Icon(Icons.arrow_upward),
                             ),
                             IconButton(
                               tooltip: 'More tilt',
-                              onPressed: () => _controller.pitchBy(10),
+                              onPressed: () {
+                                _camera?.pause();
+                                _controller.pitchBy(10);
+                              },
                               icon: const Icon(Icons.arrow_downward),
                             ),
                             IconButton(

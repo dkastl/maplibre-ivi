@@ -33,7 +33,8 @@ Future<VehicleSignals> openVehicleSignals() async {
 
 /// A chase camera close behind the vehicle, moved on every screen frame.
 ///
-/// Positions arrive a few times a second. The camera glides from where it is
+/// Positions arrive several times a second (10 from the feeder, 20 from the
+/// built-in drive). The camera glides from where it is
 /// to the newest position over the time the last gap took, so it is one
 /// update behind but never jumps. The eye sits [back] metres behind the car
 /// and [up] metres above it, looking at the road [ahead] metres in front:
@@ -50,7 +51,8 @@ class DriverCamera {
     this.ahead = 50,
     this.resumeAfter = const Duration(seconds: 15),
   }) {
-    _ticker = Ticker(_onFrame)..start();
+    // Runs only while the camera has somewhere to go (see _wake).
+    _ticker = Ticker(_onFrame);
   }
 
   final MapLibreMapController controller;
@@ -76,10 +78,27 @@ class DriverCamera {
   double _gapMs = 100; // smoothed time between updates
   Timer? _resume;
   bool _settled = false; // the camera already shows _to
+  int _generation = -1; // the map the camera was placed on
+  double? _heading; // the camera's own heading, smoothed over time
+  Duration _lastFrame = Duration.zero;
+
+  void _wake() {
+    _settled = false;
+    if (!_ticker.isActive) _ticker.start();
+  }
 
   void update(VehicleState s) {
     final Duration now = _clock.elapsed;
-    if (_to == null) {
+    final VehicleState? to = _to;
+    if (to != null &&
+        to.latitude == s.latitude &&
+        to.longitude == s.longitude &&
+        to.heading == s.heading) {
+      _to = s; // no move (standing, or other signals changed): no new leg
+      if (controller.generation != _generation) _wake(); // a new map
+      return;
+    }
+    if (to == null) {
       _from = s;
     } else {
       _from = _at(now);
@@ -88,12 +107,13 @@ class DriverCamera {
     }
     _to = s;
     _toAt = now;
-    _settled = false;
+    _wake();
   }
 
   /// Stops following until [resumeAfter] has passed without another call.
   void pause() {
     following.value = false;
+    _ticker.stop();
     _resume?.cancel();
     _resume = Timer(resumeAfter, resume);
   }
@@ -101,7 +121,7 @@ class DriverCamera {
   void resume() {
     _resume?.cancel();
     following.value = true;
-    _settled = false;
+    _wake();
   }
 
   void dispose() {
@@ -128,12 +148,28 @@ class DriverCamera {
   }
 
   void _onFrame(Duration _) {
-    if (_to == null || !following.value || _settled) return;
+    if (_to == null || !following.value || _settled) {
+      _ticker.stop();
+      return;
+    }
+    // Not ready: keep ticking until the map is there.
     if (!controller.isReady) return;
+    _generation = controller.generation;
     final Duration now = _clock.elapsed;
     final VehicleState s = _at(now);
-    if ((now - _toAt).inMicroseconds / 1000 >= _gapMs) _settled = true;
-    final double h = s.heading * math.pi / 180;
+    // The camera turns smoothly after the road's heading (time constant
+    // 0.5 s): the eye sits far behind the car, so each small step of the
+    // heading would otherwise swing it sideways and the road would slide
+    // under the car.
+    final double dt = ((now - _lastFrame).inMicroseconds / 1e6).clamp(0.0, 0.2);
+    _lastFrame = now;
+    double dh = (s.heading - (_heading ?? s.heading)) % 360;
+    if (dh > 180) dh -= 360;
+    _heading = ((_heading ?? s.heading) + dh * (1 - math.exp(-dt / 0.5))) % 360;
+    if ((now - _toAt).inMicroseconds / 1000 >= _gapMs && dh.abs() < 0.05) {
+      _settled = true;
+    }
+    final double h = _heading! * math.pi / 180;
     const double mPerDegLat = 111320;
     final double mPerDegLon = 111320 * math.cos(s.latitude * math.pi / 180);
     (double, double) offset(double metres) => (
@@ -149,7 +185,39 @@ class DriverCamera {
       targetLatitude: lookLat,
       targetLongitude: lookLon,
     );
-    if (!done) controller.jumpTo(followCamera(s)); // older native library
+    // An older native library: the plain camera.
+    if (!done) controller.jumpTo(followCamera(s.copyWith(heading: _heading)));
+  }
+}
+
+/// The vehicle marker where [camera] shows the vehicle, while following.
+class VehicleOverlay extends StatelessWidget {
+  const VehicleOverlay({super.key, required this.camera, this.size = 44});
+
+  final DriverCamera camera;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      child: ValueListenableBuilder<bool>(
+        valueListenable: camera.following,
+        builder: (BuildContext context, bool following, _) {
+          if (!following) return const SizedBox.shrink();
+          return LayoutBuilder(
+            builder: (BuildContext context, BoxConstraints c) => Stack(
+              children: <Widget>[
+                Positioned(
+                  left: (c.maxWidth - size) / 2,
+                  top: c.maxHeight * camera.vehicleY - size / 2,
+                  child: VehicleMarker(size: size),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
   }
 }
 
