@@ -2,7 +2,12 @@
 // realistic speed, so the map demos drive without a car.
 //
 //   dart run maplibre_ivi_vehicle:feeder --route route.geojson \
-//       [--address 127.0.0.1:55555] [--rate 10] [--time-scale 1]
+//       [--address 127.0.0.1:55555] [--rate 10] [--time-scale 1] [--force]
+//
+// It refuses to start (exit 75) while something else already writes the
+// vehicle position, also while standing (another feeder, a simulator or a
+// car): two sources make the map jump between two places. The check takes
+// 2.5 s. --force starts it anyway.
 //
 // Copyright (c) 2026, the maplibre-ivi contributors. BSD-2-Clause.
 
@@ -17,6 +22,7 @@ Future<void> main(List<String> args) async {
   String address = '127.0.0.1:55555';
   double rate = 10;
   double timeScale = 1;
+  bool force = false;
   for (int i = 0; i < args.length; i++) {
     String next() => i + 1 < args.length ? args[++i] : _usage();
     switch (args[i]) {
@@ -28,6 +34,8 @@ Future<void> main(List<String> args) async {
         rate = double.parse(next());
       case '--time-scale':
         timeScale = double.parse(next());
+      case '--force':
+        force = true;
       default:
         _usage();
     }
@@ -41,6 +49,21 @@ Future<void> main(List<String> args) async {
     tick: Duration(microseconds: (1e6 / rate).round()),
     timeScale: timeScale,
   );
+  if (!force) {
+    final bool? written = await kuksaPositionIsWritten(address);
+    if (written ?? false) {
+      stderr.writeln(
+        'Something already writes the vehicle position into $address: '
+        'another feeder, a simulator or a car. Stop it first, or start with '
+        '--force.',
+      );
+      exit(75);
+    }
+    if (written == null) {
+      stderr.writeln('No databroker at $address yet; trying to publish.');
+    }
+  }
+
   final KuksaPublisher publisher = KuksaPublisher(address);
   stdout.writeln('feeding $routePath into $address at $rate Hz');
 
@@ -77,7 +100,7 @@ Future<void> main(List<String> args) async {
 Never _usage() {
   stderr.writeln(
     'usage: feeder --route <file.geojson> [--address host:port] '
-    '[--rate hz] [--time-scale x]',
+    '[--rate hz] [--time-scale x] [--force]',
   );
   exit(64);
 }
