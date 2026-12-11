@@ -217,20 +217,27 @@ class RouteDrive implements VehicleSignals {
 
   /// Changes the stop chances while driving (another demo mode) and decides
   /// the stops ahead again: a car passes them all, a bus stops where
-  /// someone gets off or on. A stop the vehicle stands at, and the traffic
-  /// lights, stay as they are.
+  /// someone gets off or on. A stop the vehicle stands at, the traffic
+  /// lights, and a stop too close to brake for comfortably stay as they
+  /// are.
   void setStopChances({required double request, required double waiting}) {
     if (request == _requestChance && waiting == _waitingChance) return;
     _requestChance = request;
     _waitingChance = waiting;
     final double s = _s;
-    _stops.removeWhere(((double, double, bool) st) => !st.$3 && st.$1 > s);
-    _presses.removeWhere((double p) => p > s);
+    // Decided again: the stops it can still brake for within its limit,
+    // with 15 m to spare. Nearer ones stay as they were, unless nobody is
+    // aboard to get off or waiting to get on (a car): stopping less never
+    // brakes harder.
+    final double reach = s + _v * _v / (2 * maxBrake) + 15;
+    final double from = request == 0 && waiting == 0 ? s : reach;
+    _stops.removeWhere(((double, double, bool) st) => !st.$3 && st.$1 > from);
+    _presses.removeWhere((double p) => p > from);
     // Nobody in a car presses the stop button.
     if (request == 0 && !_atBusStop) _requested = false;
-    double previous = s;
+    double previous = reach;
     for (final RouteStop stop in route.stops) {
-      if (stop.along <= s || !_servesStop(stop)) continue;
+      if (stop.along < reach || !_servesStop(stop)) continue;
       if (_decide(stop, previous)) _stops.add((stop.along, stopDwell, false));
       previous = stop.along;
     }

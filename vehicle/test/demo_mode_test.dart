@@ -59,6 +59,41 @@ void main() {
     expect(drive.advance(0.05).powertrain, Powertrain.electric);
   });
 
+  test('switching to the bus at speed never brakes harder than its limit', () {
+    // Switch at many points of a lap, often right before a stop.
+    for (int at = 200; at < 8000; at += 150) {
+      final RouteDrive drive = DemoMode.onRoute.drive(route);
+      double last = 0;
+      for (int i = 0; i < at; i++) {
+        last = drive.advance(0.05).speed;
+      }
+      DemoMode.shuttle.applyTo(drive);
+      for (int i = 0; i < 1200; i++) {
+        final double now = drive.advance(0.05).speed;
+        final double brake = (last - now) / 3.6 / 0.05; // m/s²
+        // The step to standstill may round off a little more.
+        if (now > 0) {
+          expect(
+            brake,
+            lessThanOrEqualTo(drive.maxBrake + 0.01),
+            reason:
+                'switched at step $at, ${last.toStringAsFixed(1)} -> '
+                '${now.toStringAsFixed(1)} km/h',
+          );
+        } else {
+          expect(
+            last,
+            lessThan(6),
+            reason:
+                'switched at step $at: '
+                'stopped from ${last.toStringAsFixed(1)} km/h',
+          );
+        }
+        last = now;
+      }
+    }
+  });
+
   test('the vehicle can be changed', () {
     expect(
       DemoMode.shuttle.drive(route, electric: false).advance(0.05).powertrain,

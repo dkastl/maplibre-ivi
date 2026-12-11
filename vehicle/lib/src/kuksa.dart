@@ -469,9 +469,9 @@ class KuksaPublisher {
     // longitude of an update are in then has the rest of it too.
     bool isPosition((String, Value) e) =>
         e.$1 == VssPath.latitude || e.$1 == VssPath.longitude;
-    // The powertrain type, an attribute: it doesn't change, so sent once
-    // (and again after the databroker was away). A databroker that refuses
-    // it still gets the drive.
+    // The powertrain type, an attribute: sent when it changes (another
+    // demo mode), and again after the databroker was away. A databroker
+    // that refuses it still gets the drive.
     if (s.powertrain != null &&
         s.powertrain != _sentPowertrain &&
         !_powertrainRefused) {
