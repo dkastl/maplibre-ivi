@@ -6,7 +6,7 @@
 #   tools/set-route.sh --route route.geojson [--address host:port]
 #   tools/set-route.sh --clear [--address host:port]
 #
-# The databroker must load the overlay vehicle/vss/route-overlay.json; see
+# The databroker must load the overlay vehicle/vss/overlay.json; see
 # tools/drive-feeder.sh for the command.
 #
 # Copyright (c) 2026, the maplibre-ivi contributors. BSD-2-Clause.

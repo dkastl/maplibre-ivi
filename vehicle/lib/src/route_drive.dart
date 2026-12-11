@@ -1,5 +1,6 @@
 // A simulated drive along a route: speeds up, slows down for bends, stops
-// briefly at the start of each lap, and loops.
+// briefly at the start of each lap, and loops. At the route's stops it
+// drives like a bus: stop requests, doors, and pulling out again.
 //
 // Copyright (c) 2026, the maplibre-ivi contributors. BSD-2-Clause.
 
@@ -161,6 +162,13 @@ class DriveRoute {
 /// in bends (lateral acceleration [maxLateral]), braking and accelerating at
 /// realistic rates, a stop of [stopSeconds] at the start of each lap, and
 /// one of [stopDwell] seconds at each stop of the route.
+///
+/// At a stop it drives like a bus in left-hand traffic. Before a stop a
+/// passenger may press the stop button ([requestChance]); people may wait
+/// there ([waitingChance]); with neither, the bus passes the stop. Standing
+/// there, the doors open, which clears the request, and close again; then
+/// the right indicator blinks until the bus has pulled out. With
+/// [hazardAtStops] the hazard lights blink while it stands.
 class RouteDrive implements VehicleSignals {
   RouteDrive(
     this.route, {
@@ -174,6 +182,9 @@ class RouteDrive implements VehicleSignals {
     this.tick = const Duration(milliseconds: 50),
     this.timeScale = 1,
     this.redLightChance = 0.5,
+    this.requestChance = 0.7,
+    this.waitingChance = 0.5,
+    this.hazardAtStops = false,
     int seed = 7,
   }) : _random = math.Random(seed) {
     _prepare();
@@ -193,6 +204,22 @@ class RouteDrive implements VehicleSignals {
 
   /// The chance that a traffic light at a turn is red, each lap.
   final double redLightChance;
+
+  /// The chance, at each stop and lap, that a passenger asks to get off
+  /// there, and that people wait there to get on.
+  final double requestChance;
+  final double waitingChance;
+
+  /// Hazard lights on while standing at a stop.
+  final bool hazardAtStops;
+
+  /// Seconds after stopping until the doors are open, and before leaving
+  /// that they are closed again.
+  static const double doorsOpenAfter = 1.5;
+  static const double doorsClosedBefore = 3;
+
+  /// Metres after a stop that the right indicator stays on, pulling out.
+  static const double pullOutDistance = 30;
 
   /// m/s² allowed sideways in bends.
   final double maxLateral;
@@ -233,12 +260,29 @@ class RouteDrive implements VehicleSignals {
   int _gear = 0;
   double _rpm = 750;
   bool _atLight = false; // standing at a red light (not at a stop)
+  double _dwell = 0; // seconds standing at the current stop, all told
+  double? _busStopAt; // the route stop the bus stands at or left last, m
+  bool _atBus = false; // standing at a route stop
+  bool _requested = false; // the stop button was pressed
+
+  /// Where passengers press the stop button this lap: metres along. A
+  /// request holds until the doors open at the next stop.
+  final List<double> _presses = <double>[];
 
   final math.Random _random;
 
   /// Where the car stops this lap, in route order: at red lights and the
   /// route's stops. Metres along, seconds, and whether it is a light.
   final List<(double, double, bool)> _stops = <(double, double, bool)>[];
+
+  /// Whether the bus stands at a route stop now (not at a light or the
+  /// lap's start).
+  bool get _atBusStop => _atBus && _stopLeft > 0;
+  double get _standing => _dwell - _stopLeft; // seconds since it stopped
+  bool get _doorsOpen =>
+      _atBusStop &&
+      _standing >= doorsOpenAfter &&
+      _stopLeft > doorsClosedBefore;
 
   /// Odometer at the start, km, and range with a full tank, km.
   static const double _odometerStart = 12480;
@@ -374,7 +418,11 @@ class RouteDrive implements VehicleSignals {
       final double moved = math.min(_v * dt, math.max(0.0, stopAt - _s));
       _s += moved;
       _trip += moved / 1000;
-      if (_v > 0) _atLight = false;
+      if (_presses.isNotEmpty && _s >= _presses.first) {
+        _presses.removeAt(0);
+        _requested = true;
+      }
+      if (_v > 0) _atLight = _atBus = false;
       if (_s >= stopAt - 0.05) {
         _v = 0;
         if (_stops.isNotEmpty) {
@@ -382,13 +430,22 @@ class RouteDrive implements VehicleSignals {
           final (double _, double wait, bool light) = _stops.removeAt(0);
           _stopLeft = wait;
           _atLight = light;
+          if (!light) {
+            _busStopAt = _s; // where it stands, a hair before the mark
+            _dwell = wait;
+            _atBus = true;
+          }
         } else {
           _s -= _length;
           _stopLeft = stopSeconds;
+          _busStopAt = null;
+          _dwell = 0;
           _newLap();
         }
       }
     }
+    // The doors open: whoever pressed the button is getting off.
+    if (_doorsOpen) _requested = false;
     if (dt > 0) _a = (_v - before) / dt;
     _updateEngine(_v * 3.6);
     return _stateAt(_s, _v);
@@ -429,9 +486,21 @@ class RouteDrive implements VehicleSignals {
   /// of the route's stops; a light shortly after one is green.
   void _newLap() {
     _stops.clear();
+    _presses.clear();
+    double previous = 0; // where the last stop (or the lap) began
     for (final RouteStop stop in route.stops) {
       if (stop.along < 60 || stop.along > _length - 30) continue;
-      _stops.add((stop.along, stopDwell, false));
+      final bool request = _random.nextDouble() < requestChance;
+      final bool waiting = _random.nextDouble() < waitingChance;
+      if (request) {
+        // Pressed somewhere after the last stop, at least 80 m before this.
+        final double last = stop.along - 80;
+        final double first = math.min(previous + 20, last);
+        _presses.add(first + _random.nextDouble() * (last - first));
+      }
+      previous = stop.along;
+      // Nobody to get off or on: the bus passes.
+      if (request || waiting) _stops.add((stop.along, stopDwell, false));
     }
     for (final (double from, double _, bool _) in _turns) {
       final double corner = from + 40;
@@ -461,8 +530,18 @@ class RouteDrive implements VehicleSignals {
     // the lap start is signalled once the car pulls away, not while it rolls
     // to the stop at the end of the lap, as a driver would.
     bool left = false, right = false;
+    // Pulling out of a stop: from when the doors are closed until the bus
+    // is back in the lane; in left-hand traffic, out to the right.
+    final double? stopAt = _busStopAt;
+    final bool pullingOut =
+        stopAt != null &&
+        (_atBusStop
+            ? _stopLeft <= doorsClosedBefore
+            : s >= stopAt && s - stopAt < pullOutDistance);
     // Keep blinking while waiting at a red light in the turn.
-    if (v > 0 || _atLight) {
+    if (pullingOut) {
+      right = true;
+    } else if (v > 0 || _atLight) {
       for (final (double from, double to, bool isRight) in _turns) {
         if (s >= from && s <= to) {
           if (isRight) {
@@ -484,6 +563,11 @@ class RouteDrive implements VehicleSignals {
       gear: gear,
       indicatorLeft: left,
       indicatorRight: right,
+      // Off to signal pulling out, as a driver switches them off.
+      hazard: hazardAtStops && _atBusStop && !pullingOut,
+      doorFrontOpen: _doorsOpen,
+      doorRearOpen: _doorsOpen,
+      stopRequested: _requested,
       traveledDistance: _odometerStart + _trip,
       range: math.max(0, _fullRange - 40 - _trip * 1.15),
       airTemperature: 8,

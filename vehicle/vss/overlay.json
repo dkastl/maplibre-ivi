@@ -29,6 +29,17 @@
                 }
               }
             }
+          },
+          "StopRequest": {
+            "type": "branch",
+            "description": "The passengers' stop request of a bus or shuttle (the stop button). An overlay of maplibre-ivi, not part of COVESA VSS.",
+            "children": {
+              "IsRequested": {
+                "type": "sensor",
+                "datatype": "boolean",
+                "description": "True from when a passenger presses a stop button until the doors open at the next stop."
+              }
+            }
           }
         }
       }

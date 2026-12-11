@@ -103,7 +103,11 @@ void main() {
   });
 
   test('the turn signals blink for the turns of the loop', () {
-    final List<VehicleState> lap = _lap(RouteDrive(route), lengthKm);
+    // Passing every stop: no pulling out, only the turns.
+    final List<VehicleState> lap = _lap(
+      RouteDrive(route, requestChance: 0, waitingChance: 0),
+      lengthKm,
+    );
     int left = 0, right = 0;
     for (int i = 0; i < lap.length; i++) {
       final VehicleState s = lap[i];
@@ -118,6 +122,71 @@ void main() {
     // The loop's crossings and corners: 4 to the left, 6 to the right.
     expect(left, 4);
     expect(right, 6);
+  });
+
+  test('at a stop: request, doors, hazards, pulling out', () {
+    final RouteDrive drive = RouteDrive(
+      route,
+      requestChance: 1,
+      waitingChance: 0,
+      hazardAtStops: true,
+    );
+    // What the driver sees, each change once, until 40 m after the first
+    // stop the bus stood at.
+    final List<String> seen = <String>[];
+    void see(String what) {
+      if (seen.isEmpty || seen.last != what) seen.add(what);
+    }
+
+    bool stood = false;
+    double? leftAt;
+    for (int i = 0; i < 20 * 60 * 10; i++) {
+      final VehicleState s = drive.advance(0.05);
+      final double km = s.traveledDistance!;
+      if (s.speed == 0 && s.doorsOpen) stood = true;
+      if (stood && s.speed > 0) leftAt ??= km;
+      if (leftAt != null && km - leftAt > 0.04) break;
+      if (!stood && s.speed == 0 && !s.hazard) continue; // start, red lights
+      expect(s.doorsOpen && s.speed > 0, isFalse, reason: 'doors shut moving');
+      expect(s.hazard && s.speed > 0, isFalse);
+      see(
+        s.doorsOpen
+            ? 'doors open${s.stopRequested ? ', requested' : ''}'
+            : s.speed == 0
+            ? (s.hazard
+                  ? 'standing, hazard'
+                  : s.indicatorRight
+                  ? 'standing, right'
+                  : 'standing')
+            : s.indicatorRight && stood
+            ? 'pulling out'
+            : s.stopRequested
+            ? 'driving, requested'
+            : 'driving',
+      );
+    }
+    expect(seen, <String>[
+      'driving',
+      'driving, requested',
+      'standing, hazard', // the doors still closed
+      'doors open', // the request cleared as they open
+      'standing, right', // doors closed, hazard off, signalling to go
+      'pulling out',
+      'driving',
+    ]);
+  });
+
+  test('a stop nobody wants is passed', () {
+    final RouteDrive drive = RouteDrive(
+      route,
+      requestChance: 0,
+      waitingChance: 0,
+    );
+    for (int i = 0; i < 20 * 60 * 30; i++) {
+      final VehicleState s = drive.advance(0.05);
+      expect(s.doorsOpen || s.stopRequested, isFalse);
+      if (s.traveledDistance! - 12480 > lengthKm) break;
+    }
   });
 
   test('an open route is refused', () {

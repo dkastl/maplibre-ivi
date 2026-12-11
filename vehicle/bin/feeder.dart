@@ -2,7 +2,8 @@
 // realistic speed, so the map demos drive without a car.
 //
 //   dart run maplibre_ivi_vehicle:feeder --route route.geojson \
-//       [--address 127.0.0.1:55555] [--rate 10] [--time-scale 1] [--force]
+//       [--address 127.0.0.1:55555] [--rate 10] [--time-scale 1]
+//       [--hazard-at-stops] [--force]
 //
 // It refuses to start (exit 75) while something else already writes the
 // vehicle position, also while standing (another feeder, a simulator or a
@@ -23,6 +24,7 @@ Future<void> main(List<String> args) async {
   double rate = 10;
   double timeScale = 1;
   bool force = false;
+  bool hazard = false;
   for (int i = 0; i < args.length; i++) {
     String next() => i + 1 < args.length ? args[++i] : _usage();
     switch (args[i]) {
@@ -36,6 +38,8 @@ Future<void> main(List<String> args) async {
         timeScale = double.parse(next());
       case '--force':
         force = true;
+      case '--hazard-at-stops':
+        hazard = true;
       default:
         _usage();
     }
@@ -43,11 +47,14 @@ Future<void> main(List<String> args) async {
   if (routePath == null) _usage();
   if (rate <= 0 || rate > 100) _usage();
 
-  final DriveRoute route = DriveRoute.fromGeoJson(File(routePath).readAsStringSync());
+  final DriveRoute route = DriveRoute.fromGeoJson(
+    File(routePath).readAsStringSync(),
+  );
   final RouteDrive drive = RouteDrive(
     route,
     tick: Duration(microseconds: (1e6 / rate).round()),
     timeScale: timeScale,
+    hazardAtStops: hazard,
   );
   if (!force) {
     final bool? written = await kuksaPositionIsWritten(address);
@@ -100,7 +107,7 @@ Future<void> main(List<String> args) async {
 Never _usage() {
   stderr.writeln(
     'usage: feeder --route <file.geojson> [--address host:port] '
-    '[--rate hz] [--time-scale x] [--force]',
+    '[--rate hz] [--time-scale x] [--hazard-at-stops] [--force]',
   );
   exit(64);
 }

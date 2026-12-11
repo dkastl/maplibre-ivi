@@ -28,6 +28,9 @@ works anywhere.
 | `Vehicle.Powertrain.CombustionEngine.Speed` | float, rpm | Rev counter |
 | `Vehicle.Powertrain.Transmission.CurrentGear` | int8 | Published; not shown yet |
 | `Vehicle.Body.Lights.DirectionIndicator.Left.IsSignaling` / `.Right.IsSignaling` | boolean | Blinking arrows |
+| `Vehicle.Body.Lights.Hazard.IsSignaling` | boolean | Both arrows blinking |
+| `Vehicle.Cabin.Door.Row1.PassengerSide.IsOpen` / `Row2.PassengerSide.IsOpen` | boolean | The bus's front and middle door (left side) |
+| `Vehicle.Cabin.StopRequest.IsRequested` | boolean | A passenger pressed the stop button (overlay, see below) |
 | `Vehicle.TraveledDistance` | uint32, m | Trip counter (from the first value seen) |
 | `Vehicle.Powertrain.Range` | uint32, m | Range |
 | `Vehicle.Exterior.AirTemperature` | float, °C | Outside temperature |
@@ -58,9 +61,9 @@ closer mean a city street, about 550 m or more an open road, with a blend
 in between. The car slows down in bends (at most 1.8 m/s² sideways), brakes
 at 1.6 m/s² and speeds up at 1.2 m/s². Each lap, about half of the traffic lights at the
 turns are red: the car stops 8 m before the corner for 4 to 14 seconds. It
-stops for 12 seconds at each stop of the route, for people to get on and
-off (the light at a corner shortly after a stop is always green), and at the
-end of each lap for 4 seconds. An automatic five-speed
+stops for 12 seconds at a stop of the route when someone gets off or on
+(see [at a stop](#at-a-stop); the light at a corner shortly after a stop is
+always green), and at the end of each lap for 4 seconds. An automatic five-speed
 gearbox (shifting later when speeding up hard) gives the engine speed, which
 rises under load and drops when coasting. A seed makes a drive repeatable
 when it is stepped with a fixed time step (as the tests do; live, the steps
@@ -100,6 +103,40 @@ The cluster shows the route like a navigation system for a shuttle bus:
 
 Nothing in the cluster counts down or hurries: the driver needs to know
 where to stop, not how fast to get there.
+
+### At a stop
+
+A bus does more at a stop than reach it. The cluster follows the whole
+sequence:
+
+1. **Stop request.** When a passenger presses the stop button, the stop
+   chip shows 「止まります」 / "Stopping" in the red of the lamp in the bus,
+   and the next stop's sign and the place where the bus stops turn red.
+2. **The doors.** While the bus stands at the stop, the chip shows the
+   doors instead of the distance: 「ドア開」 / "Doors open". The request
+   ends as the doors open.
+3. **Hazard lights.** Both arrows blink together while the bus stands
+   there (with the hazard signal on; not standard for route buses in
+   Japan, so the feeder does it only on request).
+4. **Doors closed.** Once the doors have closed again, a green check and
+   「ドア閉」 / "Doors closed". It only says that the doors are closed and no
+   one asked to stop. It is not a signal to go: when to go is the driver's
+   call, after looking.
+5. **Pulling out.** The right indicator, from when the doors are closed
+   until the bus is back in its lane, 30 m on (left-hand traffic: the bus
+   pulls out to the right).
+
+The simulation plays this at each stop. Before a stop a passenger presses
+the button somewhere after the last stop (70 % of the time), and people
+wait at the stop (50 %). With neither, the bus passes the stop, as a real
+bus does. Standing there, the doors open after 1.5 s and close 3 s before
+it leaves. `--hazard-at-stops` (feeder) or `MAPLIBRE_IVI_HAZARD_AT_STOPS=1`
+(built-in simulation) turns the hazard lights on while it stands.
+
+The doors and hazard lights are standard VSS signals. VSS has no stop
+request, so it is a second signal of the overlay (see below). The cluster
+reads it apart from the rest: without the overlay, it logs that once and
+shows no requests, and all else works as before.
 
 The guide (`RouteGuide` in the `vehicle` package) matches each position to
 the route line: the nearest place going the same way, and close ahead of
@@ -154,11 +191,12 @@ fleet app ──PublishValue──▶ KUKSA databroker ──Subscribe──▶ 
 ```
 
 VSS has no signal for a route line or its stops, so this repository adds one
-in a VSS overlay, `vehicle/vss/route-overlay.json`:
+in a VSS overlay, `vehicle/vss/overlay.json` (which also holds the stop
+request, see [at a stop](#at-a-stop)):
 `Vehicle.Cabin.Infotainment.Navigation.Route.GeoJSON`, a string holding the
 same GeoJSON as the route file (the line and its stops). An empty string
 means no route. The databroker loads the overlay next to the standard VSS
-(`--vss vss_release_6.0.json,/overlay/route-overlay.json`, see
+(`--vss vss_release_6.0.json,/overlay/overlay.json`, see
 [running it](#running-it)). The value is the whole route at once, about
 13 KB for the 6.6 km loop with six stops, sent only when the route changes.
 
@@ -345,7 +383,7 @@ podman run -d --name kuksa-databroker \
   --network container:maplibre-ivi-spike \
   -v "$PWD/vehicle/vss:/overlay:ro" \
   ghcr.io/eclipse-kuksa/kuksa-databroker:0.7.2 --insecure \
-  --vss vss_release_6.0.json,/overlay/route-overlay.json
+  --vss vss_release_6.0.json,/overlay/overlay.json
 tools/drive-feeder.sh            # in the container; --time-scale 3 to hurry
 KUKSA_ADDRESS=127.0.0.1:55555 MAPLIBRE_IVI_DEMO=cluster \
   WIDTH=1440 HEIGHT=540 tools/run-example.sh

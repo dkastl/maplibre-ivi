@@ -43,7 +43,10 @@ Future<VehicleSignals> openVehicleSignals([DriveRoute? route]) async {
   if (address != null && address.isNotEmpty) {
     return KuksaVehicleSignals(address);
   }
-  return RouteDrive(route ?? await loadDriveRoute());
+  return RouteDrive(
+    route ?? await loadDriveRoute(),
+    hazardAtStops: Platform.environment['MAPLIBRE_IVI_HAZARD_AT_STOPS'] == '1',
+  );
 }
 
 /// A chase camera close behind the vehicle, moved on every screen frame.
