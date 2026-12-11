@@ -90,8 +90,10 @@ class KuksaVehicleSignals implements VehicleSignals {
   // When the last latitude and longitude arrived, in microseconds; null
   // before the first.
   int? _latArrived, _lonArrived;
-  // Smoothed time between latitudes, in microseconds.
-  double _periodUs = 100000;
+  // Smoothed time between latitudes and between longitudes, microseconds.
+  double _latPeriodUs = 100000, _lonPeriodUs = 100000;
+  // Latitudes since the last longitude, and the other way round.
+  int _latsAlone = 0, _lonsAlone = 0;
   Timer? _lone;
   final Stopwatch _clock = clock.stopwatch()..start(); // fakeable in tests
 
@@ -189,14 +191,22 @@ class KuksaVehicleSignals implements VehicleSignals {
     // A lone half, whose other half was lost, is replaced by the next one.
     bool complete = false;
     final _Half? lat = newLat, lon = newLon;
+    double period(double old, int? last) =>
+        last != null && arrived - last < 2000000
+        ? old * 0.8 + (arrived - last) * 0.2
+        : old;
     if (lat != null) {
-      final int? last = _latArrived;
-      if (last != null && arrived - last < 2000000) {
-        _periodUs = _periodUs * 0.8 + (arrived - last) * 0.2;
-      }
+      _latPeriodUs = period(_latPeriodUs, _latArrived);
       _latArrived = arrived;
+      _latsAlone++;
+      _lonsAlone = 0;
     }
-    if (lon != null) _lonArrived = arrived;
+    if (lon != null) {
+      _lonPeriodUs = period(_lonPeriodUs, _lonArrived);
+      _lonArrived = arrived;
+      _lonsAlone++;
+      _latsAlone = 0;
+    }
     if (lat != null && lon != null) {
       s = s.copyWith(latitude: lat.value, longitude: lon.value);
       _pendingLat = _pendingLon = null;
@@ -248,7 +258,11 @@ class KuksaVehicleSignals implements VehicleSignals {
   /// when it arrives, so a feeder over a slow link (more than about 40 ms
   /// per publish at 10 Hz) pairs nothing.
   bool _close(_Half a, _Half b) {
-    final double window = math.min(50000, 0.4 * _periodUs);
+    // The shorter period: lost values only make one look longer.
+    final double window = math.min(
+      50000,
+      0.4 * math.min(_latPeriodUs, _lonPeriodUs),
+    );
     final int? sa = a.stamp, sb = b.stamp;
     final int gap = sa != null && sb != null
         ? (sa - sb).abs()
@@ -256,21 +270,29 @@ class KuksaVehicleSignals implements VehicleSignals {
     return gap < window;
   }
 
-  /// A half has waited 60 ms without its other half. If the other has not
-  /// come for a second while this one keeps coming, the feeder sends only
-  /// what changed (driving due north, only the latitude): the other stayed,
-  /// so take this one alone. Never before a complete position is known.
+  /// A half has waited 60 ms without its other half. If at least three
+  /// have come in a row and the other not for a second, the feeder sends
+  /// only what changed (driving due north, only the latitude): the other
+  /// stayed, so take this one alone. A single lone half (its partner lost,
+  /// a slow feeder, the first after a pause) waits for the next pair.
+  /// Never before a complete position is known.
   void _onLone() {
     _lone = null;
     final int now = _clock.elapsedMicroseconds;
+    final _Half? pLat = _pendingLat, pLon = _pendingLon;
+    // A newer half came since the timer started: give it its 60 ms too.
+    final int youngest = math.max(pLat?.arrived ?? 0, pLon?.arrived ?? 0);
+    if ((pLat != null || pLon != null) && now - youngest < 60000) {
+      _lone = Timer(Duration(microseconds: 60000 - (now - youngest)), _onLone);
+      return;
+    }
     bool quiet(int? last) => last == null || now - last > 1000000;
     final bool known = _state.latitude != 0 || _state.longitude != 0;
-    final _Half? pLat = _pendingLat, pLon = _pendingLon;
     VehicleState s = _state;
-    if (known && pLat != null && quiet(_lonArrived)) {
+    if (known && pLat != null && _latsAlone >= 3 && quiet(_lonArrived)) {
       s = s.copyWith(latitude: pLat.value);
       _pendingLat = null;
-    } else if (known && pLon != null && quiet(_latArrived)) {
+    } else if (known && pLon != null && _lonsAlone >= 3 && quiet(_latArrived)) {
       s = s.copyWith(longitude: pLon.value);
       _pendingLon = null;
     } else {

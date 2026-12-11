@@ -143,6 +143,27 @@ void main() {
     expect(seen, containsAllInOrder(pairs));
   });
 
+  test('a lost longitude on a slow feeder and after a pause', () {
+    final List<(double, double)> seen = _feed(<(SubscribeResponse, int)>[
+      _lat(35.0, 1000),
+      _lon(139.0, 1001, waitMs: 2000),
+      _lat(35.1, 3000, waitMs: 2000), // its longitude never comes
+      _lat(35.2, 5000),
+      _lon(139.2, 5001, waitMs: 100),
+    ]);
+    expect(seen, everyElement(isIn(pairs)));
+    expect(seen.last, (35.2, 139.2));
+  });
+
+  test('never a position with a missing coordinate', () {
+    // Latitudes alone from the start: no position is known to keep a
+    // longitude from.
+    final List<(double, double)> seen = _feed(<(SubscribeResponse, int)>[
+      for (int i = 0; i < 20; i++) _lat(35.0 + i / 100, null, waitMs: 100),
+    ]);
+    expect(seen, isEmpty);
+  });
+
   test('both in one message, timestamps far apart', () {
     // The first message after subscribing holds the stored values; a
     // feeder that sends only changes set the longitude long ago.

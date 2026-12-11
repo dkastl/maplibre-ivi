@@ -110,8 +110,10 @@ longitude, whose other half was lost, is replaced by the next one, never
 paired with an older or newer value: that would put the car up to a metre
 beside the road. Other changes (speed while standing) are reported after
 40 ms with the last complete position. A feeder that sends only the values
-that changed (driving due north, only the latitude) is recognised when a
-half stays alone for 60 ms and the other has not come for a second.
+that changed (driving due north, only the latitude) is recognised when at
+least three halves of one kind came in a row, the last alone for 60 ms, and
+the other has not come for a second. A single lone half (its partner lost,
+a slow feeder, the first update after a pause) is never taken alone.
 
 Because the databroker stamps values on arrival, a feeder whose publishes
 take longer than that window (a slow link: more than about 40 ms each at
