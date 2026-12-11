@@ -28,6 +28,11 @@ final class MlIviMapOptions extends Struct {
   external double bearing;
   @Double()
   external double pitch;
+  // Added after the first version.
+  @Uint32()
+  external int tileLodMode;
+  @Double()
+  external double tileLodScale;
 }
 
 final class MlIviMap extends Opaque {}

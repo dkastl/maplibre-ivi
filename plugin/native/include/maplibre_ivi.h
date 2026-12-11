@@ -35,6 +35,12 @@ typedef struct MlIviMapOptions {
   double zoom;
   double bearing; /* degrees */
   double pitch;   /* degrees */
+  /* Added after the first version (struct_size tells which fields are
+   * there). How detailed distant tiles are at a steep pitch, MapLibre's tile
+   * level of detail: 0 MapLibre's default, 1 by distance from the camera
+   * (far tiles at lower zoom: much less to draw towards the horizon). */
+  uint32_t tile_lod_mode;
+  double tile_lod_scale; /* larger: less detail sooner; 0 keeps the default */
 } MlIviMapOptions;
 
 /*

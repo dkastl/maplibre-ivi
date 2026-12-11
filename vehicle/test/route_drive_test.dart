@@ -72,6 +72,15 @@ void main() {
       'mean ${mean.toStringAsFixed(1)} km/h, sd ${sd.toStringAsFixed(1)}, '
       'stops $stops, rpm bands ${rpms.length}',
     );
+    final double fast = moving.where((v) => v > 55).length / moving.length;
+    final double top = moving.reduce(math.max);
+    // ignore: avoid_print
+    print(
+      'above 55 km/h: ${(fast * 100).round()} %, '
+      'top ${top.toStringAsFixed(1)} km/h',
+    );
+    expect(fast, greaterThan(0.15), reason: 'about 60 on the long roads');
+    expect(top, lessThan(72));
     expect(sd, greaterThan(5), reason: 'not a constant cruise');
     expect(stops, greaterThan(1), reason: 'red lights and the lap end');
     expect(rpms.length, greaterThan(15));

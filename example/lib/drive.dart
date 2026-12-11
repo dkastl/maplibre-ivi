@@ -316,6 +316,15 @@ Future<String> _makeDrivingStyle(String baseUrl, MapTheme? theme) async {
       });
     }
 
+    // 3D buildings from zoom 13, where the tiles start to carry them: at a
+    // steep pitch, distant tiles load at a lower zoom (see the native
+    // tile level of detail), and the skyline would vanish at 14.
+    for (final Map<String, dynamic> l in layers.cast<Map<String, dynamic>>()) {
+      if (l['type'] == 'fill-extrusion' && ((l['minzoom'] as num?) ?? 0) > 13) {
+        l['minzoom'] = 13;
+      }
+    }
+
     if (theme != null) applyTheme(style, theme);
 
     // A new file each time: nothing else can be writing it or have made it.

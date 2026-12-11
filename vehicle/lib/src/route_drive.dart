@@ -71,6 +71,7 @@ class RouteDrive implements VehicleSignals {
   RouteDrive(
     this.route, {
     this.cruiseSpeed = 45,
+    this.openRoadSpeed = 60,
     this.maxLateral = 1.8,
     this.maxAccel = 1.2,
     this.maxBrake = 1.6,
@@ -86,9 +87,14 @@ class RouteDrive implements VehicleSignals {
 
   final DriveRoute route;
 
-  /// Average km/h on straight roads; it varies along the route by up to
+  /// Average km/h on city streets; it varies along the route by up to
   /// ±30 %, as traffic and the road do.
   final double cruiseSpeed;
+
+  /// Average km/h on long straight stretches (corners about 550 m or more
+  /// apart), where the roads are wide; it varies by up to ±15 %. Set on its
+  /// own, not relative to [cruiseSpeed].
+  final double openRoadSpeed;
 
   /// The chance that a traffic light at a turn is red, each lap.
   final double redLightChance;
@@ -181,18 +187,41 @@ class RouteDrive implements VehicleSignals {
     }
     _length = _cum.last;
 
+    _turns = _findTurns();
+    // City or open road: long stretches between corners are the wide
+    // roads. 0 up to 150 m between turn signals (corners about 200 m
+    // apart), 1 from 500 m (about 550 m).
+    double openAt(double s) {
+      if (_turns.isEmpty) return 1;
+      double before = double.negativeInfinity, after = double.infinity;
+      for (final (double from, double to, bool _) in _turns) {
+        if (from <= s && s <= to) return 0;
+        if (to < s) before = math.max(before, to);
+        if (from > s) after = math.min(after, from);
+      }
+      // Round the loop.
+      if (before == double.negativeInfinity) before = _turns.last.$2 - _length;
+      if (after == double.infinity) after = _turns.first.$1 + _length;
+      return ((after - before - 150) / 350).clamp(0.0, 1.0);
+    }
+
     // Cruise speed varying along the road: three slow waves with random
     // phases, between about 0.7 and 1.3 times the average.
     final List<double> phase = <double>[
       for (int i = 0; i < 3; i++) _random.nextDouble() * 2 * math.pi,
     ];
-    double cruiseAt(double s) =>
-        cruiseSpeed /
-        3.6 *
-        (1 +
-            0.16 * math.sin(2 * math.pi * s / 900 + phase[0]) +
-            0.09 * math.sin(2 * math.pi * s / 330 + phase[1]) +
-            0.05 * math.sin(2 * math.pi * s / 110 + phase[2]));
+    // On open roads half as much (about ±15 %): around 60, not up to 78.
+    double cruiseAt(double s) {
+      final double open = openAt(s);
+      final double wave =
+          0.16 * math.sin(2 * math.pi * s / 900 + phase[0]) +
+          0.09 * math.sin(2 * math.pi * s / 330 + phase[1]) +
+          0.05 * math.sin(2 * math.pi * s / 110 + phase[2]);
+      return (cruiseSpeed + (openRoadSpeed - cruiseSpeed) * open) /
+          3.6 *
+          (1 + wave * (1 - 0.5 * open));
+    }
+
     // Speed limit from curvature: heading change over the next 30 m.
     final int n = (_length / _sample).ceil() + 1;
     final List<double> limit = <double>[
@@ -224,7 +253,6 @@ class RouteDrive implements VehicleSignals {
       );
     }
     _profile = limit;
-    _turns = _findTurns();
   }
 
   /// The turns of the route, where the road turns by more than 45° within

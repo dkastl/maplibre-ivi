@@ -249,6 +249,7 @@ class _MapPageState extends State<MapPage> {
                           initialCamera: _places.first.$2,
                           controller: _controller,
                           onUserGesture: () => _camera?.pause(),
+                          detailByDistance: true,
                         )
                       : const Center(child: Text('Map removed')),
                 ),

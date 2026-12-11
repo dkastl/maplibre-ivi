@@ -19,6 +19,7 @@
 #include <mln/map/bound_options.hpp>
 #include <mln/map/camera.hpp>
 #include <mln/map/map.hpp>
+#include <mln/map/mode.hpp>
 #include <mln/map/map_observer.hpp>
 #include <mln/map/map_options.hpp>
 #include <mln/renderer/renderer.hpp>
@@ -41,6 +42,9 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <algorithm>
+#include <cstddef>
+#include <cstring>
 #include <thread>
 
 namespace {
@@ -115,6 +119,15 @@ bool RunOnPlatformThread(const std::function<void()>& fn) {
 
 constexpr size_t kBufferCount = 3;
 constexpr auto kMinFrameInterval = std::chrono::milliseconds(16);
+
+// MAPLIBRE_IVI_STATS=1 logs frames per second and render times every 5 s.
+bool StatsEnabled() {
+  static const bool enabled = [] {
+    const char* v = getenv("MAPLIBRE_IVI_STATS");
+    return v != nullptr && v[0] == '1';
+  }();
+  return enabled;
+}
 
 // One render target: a texture the engine samples, with a framebuffer and a
 // depth-stencil buffer for MapLibre.
@@ -396,7 +409,29 @@ class Frontend final : public mln::RendererFrontend {
       return;
     }
     auto params = params_;  // render() may call update() and replace params_
+    const auto start = std::chrono::steady_clock::now();
     renderer_->render(params);
+    if (StatsEnabled()) CountFrame(start);
+  }
+
+  void CountFrame(std::chrono::steady_clock::time_point start) {
+    const auto end = std::chrono::steady_clock::now();
+    const double ms =
+        std::chrono::duration<double, std::milli>(end - start).count();
+    if (stats_frames_ == 0) stats_start_ = start;
+    stats_frames_++;
+    stats_total_ms_ += ms;
+    stats_max_ms_ = std::max(stats_max_ms_, ms);
+    const double seconds =
+        std::chrono::duration<double>(end - stats_start_).count();
+    if (seconds < 5) return;
+    fprintf(stderr,
+            "[maplibre_ivi] %.1f fps, render %.1f ms average, %.1f ms max\n",
+            stats_frames_ / seconds, stats_total_ms_ / stats_frames_,
+            stats_max_ms_);
+    stats_frames_ = 0;
+    stats_total_ms_ = 0;
+    stats_max_ms_ = 0;
   }
 
   Backend& backend_;
@@ -405,6 +440,10 @@ class Frontend final : public mln::RendererFrontend {
   mln::util::Timer timer_;
   bool scheduled_ = false;
   std::chrono::steady_clock::time_point last_render_{};
+  std::chrono::steady_clock::time_point stats_start_{};
+  int stats_frames_ = 0;
+  double stats_total_ms_ = 0;
+  double stats_max_ms_ = 0;
 };
 
 }  // namespace
@@ -604,6 +643,10 @@ void MapThread(MlIviMap* m, MlIviMapOptions options, std::string style_url,
   if (const char* v = getenv("MAPLIBRE_IVI_TILE_BORDERS"); v != nullptr && v[0] == '1') {
     m->map->setDebug(mln::MapDebugOptions::TileBorders);
   }
+  if (options.tile_lod_mode == 1) {
+    m->map->setTileLodMode(mln::TileLodMode::Distance);
+  }
+  if (options.tile_lod_scale > 0) m->map->setTileLodScale(options.tile_lod_scale);
   if (!style_url.empty()) m->map->getStyle().loadURL(style_url);
 
   {
@@ -636,11 +679,20 @@ extern "C" {
 
 MLIVI_EXPORT MlIviMap* mlivi_map_create(const MlIviMapOptions* options) {
   g_last_error.clear();
-  if (options == nullptr || options->struct_size < sizeof(MlIviMapOptions) ||
+  // The first version ended after pitch; later fields are read only when
+  // the caller's struct has them, and are zero otherwise.
+  constexpr size_t kFirstSize =
+      offsetof(MlIviMapOptions, pitch) + sizeof(double);
+  if (options == nullptr || options->struct_size < kFirstSize ||
       options->width == 0 || options->height == 0) {
     SetError("invalid options");
     return nullptr;
   }
+  MlIviMapOptions copy{};
+  std::memcpy(&copy, options,
+              std::min(options->struct_size, sizeof(MlIviMapOptions)));
+  copy.struct_size = sizeof(MlIviMapOptions);
+  options = &copy;
   if (ihs_pv_texture_registrar == nullptr || ihs_pv_egl_context == nullptr) {
     SetError("libihs_shared lacks texture support (needs ABI 1.27 or newer)");
     return nullptr;
