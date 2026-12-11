@@ -36,9 +36,9 @@ Future<VehicleSignals> openVehicleSignals() async {
 /// A chase camera close behind the vehicle, moved on every screen frame.
 ///
 /// Positions arrive several times a second (10 from the feeder, 20 from the
-/// built-in drive). The camera glides from where it is
-/// to the newest position over the time the last gap took, so it is one
-/// update behind but never jumps. The eye sits [back] metres behind the car
+/// built-in drive). The camera plays back the track of reported positions
+/// a little behind the newest one, at the updates' even rhythm, so it moves
+/// smoothly and never leaves the track. The eye sits [back] metres behind the car
 /// and [up] metres above it, looking at the road [ahead] metres in front:
 /// above the street the car came along, not swinging through buildings.
 ///
@@ -75,11 +75,14 @@ class DriverCamera {
 
   late final Ticker _ticker;
   final Stopwatch _clock = Stopwatch()..start();
-  VehicleState? _from, _to;
-  Duration _toAt = Duration.zero;
+
+  // The track of reported positions, each with an even playback time (see
+  // update), oldest first; the camera plays it back a little behind the
+  // newest point.
+  final List<(double, VehicleState)> _track = <(double, VehicleState)>[];
   double _gapMs = 100; // smoothed time between updates
   Timer? _resume;
-  bool _settled = false; // the camera already shows _to
+  bool _settled = false; // the camera shows the newest point
   int _generation = -1; // the map the camera was placed on
   double? _heading; // the camera's own heading, smoothed over time
   Duration _lastFrame = Duration.zero;
@@ -89,27 +92,56 @@ class DriverCamera {
     if (!_ticker.isActive) _ticker.start();
   }
 
+  double get _nowMs => _clock.elapsedMicroseconds / 1000;
+
+  /// How far behind the newest point the camera plays the track: one and a
+  /// half updates, so the next point is nearly always already there.
+  double get _delayMs => (_gapMs * 1.5).clamp(60, 400);
+
   void update(VehicleState s) {
-    final Duration now = _clock.elapsed;
-    final VehicleState? to = _to;
-    if (to != null &&
-        to.latitude == s.latitude &&
-        to.longitude == s.longitude &&
-        to.heading == s.heading) {
-      _to = s; // no move (standing, or other signals changed): no new leg
-      if (controller.generation != _generation) _wake(); // a new map
-      return;
+    final double now = _nowMs;
+    if (_track.isNotEmpty) {
+      final VehicleState last = _track.last.$2;
+      if (last.latitude == s.latitude &&
+          last.longitude == s.longitude &&
+          last.heading == s.heading) {
+        // No move (standing, or other signals changed): no new point.
+        _track.last = (_track.last.$1, s);
+        if (controller.generation != _generation) _wake(); // a new map
+        return;
+      }
     }
-    if (to == null) {
-      _from = s;
-    } else {
-      _from = _at(now);
-      final double gap = (now - _toAt).inMicroseconds / 1000;
-      _gapMs = (_gapMs * 0.7 + gap.clamp(30, 500) * 0.3);
+    // An even playback time: updates arrive with some jitter, and played
+    // back at their arrival times the car would speed up and slow down.
+    // Follow the expected rhythm and lean a little towards the arrival
+    // time; after a pause (a stop, a lost connection) start afresh.
+    double at = now;
+    if (_track.isNotEmpty) {
+      final double previous = _track.last.$1;
+      final double gap = now - previous;
+      if (gap < 3 * _gapMs) {
+        _gapMs = _gapMs * 0.9 + gap.clamp(30, 500) * 0.1;
+        at = math.min(now, 0.8 * (previous + _gapMs) + 0.2 * now);
+        at = math.max(at, previous + 1);
+      }
+      // A jump (a new route, a lap restart far away): no gliding across.
+      if (_metres(_track.last.$2, s) > 100) _track.clear();
     }
-    _to = s;
-    _toAt = now;
+    _track.add((at, s));
+    // Keep what playback can still need.
+    while (_track.length > 2 && _track[1].$1 < now - _delayMs - 2000) {
+      _track.removeAt(0);
+    }
     _wake();
+  }
+
+  static double _metres(VehicleState a, VehicleState b) {
+    const double mPerDegLat = 111320;
+    final double mPerDegLon = 111320 * math.cos(a.latitude * math.pi / 180);
+    return math.sqrt(
+      math.pow((a.latitude - b.latitude) * mPerDegLat, 2) +
+          math.pow((a.longitude - b.longitude) * mPerDegLon, 2),
+    );
   }
 
   /// Stops following until [resumeAfter] has passed without another call.
@@ -132,25 +164,32 @@ class DriverCamera {
     following.dispose();
   }
 
-  /// The interpolated position at [now]: lat/lon straight, heading the
-  /// shorter way round.
-  VehicleState _at(Duration now) {
-    final VehicleState from = _from!, to = _to!;
-    final double t = ((now - _toAt).inMicroseconds / 1000 / _gapMs).clamp(
-      0.0,
-      1.0,
-    );
+  /// The position on the track at playback time [ms]: between the two
+  /// reported points around it (straight, heading the shorter way round),
+  /// so it never leaves the reported track; held at the newest point when
+  /// playback catches up.
+  VehicleState _at(double ms) {
+    if (ms >= _track.last.$1) return _track.last.$2;
+    if (ms <= _track.first.$1) return _track.first.$2;
+    int i = _track.length - 2;
+    while (i > 0 && _track[i].$1 > ms) {
+      i--;
+    }
+    final (double t0, VehicleState from) = _track[i];
+    final (double t1, VehicleState to) = _track[i + 1];
+    final double t = ((ms - t0) / (t1 - t0)).clamp(0.0, 1.0);
     double dh = (to.heading - from.heading) % 360;
     if (dh > 180) dh -= 360;
     return to.copyWith(
       latitude: from.latitude + (to.latitude - from.latitude) * t,
       longitude: from.longitude + (to.longitude - from.longitude) * t,
       heading: (from.heading + dh * t) % 360,
+      speed: from.speed + (to.speed - from.speed) * t,
     );
   }
 
   void _onFrame(Duration _) {
-    if (_to == null || !following.value || _settled) {
+    if (_track.isEmpty || !following.value || _settled) {
       _ticker.stop();
       return;
     }
@@ -158,19 +197,19 @@ class DriverCamera {
     if (!controller.isReady) return;
     _generation = controller.generation;
     final Duration now = _clock.elapsed;
-    final VehicleState s = _at(now);
-    // The camera turns smoothly after the road's heading (time constant
-    // 0.5 s): the eye sits far behind the car, so each small step of the
-    // heading would otherwise swing it sideways and the road would slide
-    // under the car.
+    final double playAt = _nowMs - _delayMs;
+    final VehicleState s = _at(playAt);
+    // The camera turns smoothly after the road's heading: the eye sits far
+    // behind the car, so each small step of the heading would otherwise
+    // swing it sideways. The faster the car, the gentler its turns, so the
+    // steadier the camera: 0.4 s standing, 1 s at 60 km/h.
     final double dt = ((now - _lastFrame).inMicroseconds / 1e6).clamp(0.0, 0.2);
     _lastFrame = now;
+    final double tau = 0.4 + s.speed.clamp(0.0, 120.0) / 100;
     double dh = (s.heading - (_heading ?? s.heading)) % 360;
     if (dh > 180) dh -= 360;
-    _heading = ((_heading ?? s.heading) + dh * (1 - math.exp(-dt / 0.5))) % 360;
-    if ((now - _toAt).inMicroseconds / 1000 >= _gapMs && dh.abs() < 0.05) {
-      _settled = true;
-    }
+    _heading = ((_heading ?? s.heading) + dh * (1 - math.exp(-dt / tau))) % 360;
+    if (playAt >= _track.last.$1 && dh.abs() < 0.05) _settled = true;
     final double h = _heading! * math.pi / 180;
     const double mPerDegLat = 111320;
     final double mPerDegLon = 111320 * math.cos(s.latitude * math.pi / 180);

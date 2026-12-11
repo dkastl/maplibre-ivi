@@ -51,11 +51,19 @@ ClientChannel _channel(String address) {
 class KuksaVehicleSignals implements VehicleSignals {
   /// Throws [FormatException] for a malformed address.
   KuksaVehicleSignals(String address)
-    : _channelFactory = (() => _channel(address)) {
+    : _channelFactory = (() => _channel(address)),
+      _responses = null {
     parseKuksaAddress(address);
   }
 
-  final ClientChannel Function() _channelFactory;
+  /// Reads [responses] instead of a databroker: for tests, and to replay a
+  /// recorded subscription.
+  KuksaVehicleSignals.fromResponses(Stream<SubscribeResponse> responses)
+    : _channelFactory = null,
+      _responses = responses;
+
+  final ClientChannel Function()? _channelFactory;
+  final Stream<SubscribeResponse>? _responses;
   final StreamController<VehicleState> _controller =
       StreamController<VehicleState>.broadcast();
   ClientChannel? _ch;
@@ -78,6 +86,8 @@ class KuksaVehicleSignals implements VehicleSignals {
   // Timestamps of the last latitude and longitude, and of the last position
   // reported, in microseconds.
   int? _latStamp, _lonStamp, _sentStamp;
+  // The last complete position: latitude and longitude of one update.
+  double _latitude = 0, _longitude = 0;
 
   @override
   Stream<VehicleState> get states {
@@ -90,7 +100,12 @@ class KuksaVehicleSignals implements VehicleSignals {
 
   void _connect() {
     if (_closed) return;
-    _ch = _channelFactory();
+    final Stream<SubscribeResponse>? responses = _responses;
+    if (responses != null) {
+      _sub = responses.listen(_onResponse);
+      return;
+    }
+    _ch = _channelFactory!();
     final VALClient client = VALClient(_ch!);
     _sub = client
         .subscribe(SubscribeRequest(signalPaths: VssPath.all))
@@ -161,27 +176,37 @@ class KuksaVehicleSignals implements VehicleSignals {
     });
     _state = s;
     _lastError = null;
+    // A position without timestamps counts as complete.
+    final bool paired = _latStamp == _lonStamp;
+    if (paired) {
+      _latitude = _state.latitude;
+      _longitude = _state.longitude;
+    }
     // Report nothing until there is a position: (0, 0) is in the ocean.
-    if (_state.latitude != 0 || _state.longitude != 0) _hasPosition = true;
+    if (_latitude != 0 || _longitude != 0) _hasPosition = true;
     if (!_hasPosition) return;
     // A feeder publishes the signals one by one. Never report a new latitude
     // with the old longitude: report as soon as both carry the same new
     // timestamp, the feeder's mark of one update. KuksaPublisher sends the
     // position last, so the rest of that update is in by then.
-    if (_latStamp != null &&
-        _latStamp == _lonStamp &&
-        _latStamp != _sentStamp) {
+    if (_latStamp != null && paired && _latStamp != _sentStamp) {
       _sentStamp = _latStamp;
       _emit?.cancel();
       _emit = null;
       if (!_controller.isClosed) _controller.add(_state);
       return;
     }
-    // Other changes (speed while standing, a position without timestamps):
+    // Other changes (speed while standing, the first part of an update):
     // report shortly, once the rest of the update has had time to arrive.
+    // Always with the last complete position: if the timer fires between
+    // the new latitude and the new longitude, the car would otherwise sit
+    // up to a metre beside the road for one update.
     _emit ??= Timer(const Duration(milliseconds: 40), () {
       _emit = null;
-      if (!_controller.isClosed) _controller.add(_state);
+      if (_controller.isClosed) return;
+      _controller.add(
+        _state.copyWith(latitude: _latitude, longitude: _longitude),
+      );
     });
   }
 

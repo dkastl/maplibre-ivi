@@ -35,7 +35,8 @@ works anywhere.
 These are VSS 6.0 paths and types, as KUKSA Databroker 0.7.2 loads them by
 default (its `ListMetadata` call shows them). The values of one update carry
 the same timestamp; the app reports a new position only once latitude and
-longitude with the same new timestamp have both arrived.
+longitude with the same new timestamp have both arrived (see the camera
+section below).
 
 ## The route and the drive
 
@@ -80,16 +81,30 @@ and it shows the street towards the horizon. The car stays at a fixed place
 on screen, which follows from that geometry.
 
 Positions arrive ten times a second from the feeder (twenty from the
-built-in drive). On every screen frame the camera moves on between the last
-two positions, over the time the last gap took: it is one update behind, but
-never jumps or stops between updates. Its heading follows the road's with a
-time constant of half a second: the eye sits far behind the car, and small
-steps of the heading would otherwise swing it sideways. The frame ticker runs
-only while the camera still has somewhere to go.
+built-in drive). The camera keeps the track of reported positions and plays
+it back about one and a half updates behind the newest point, so the next
+point is nearly always there already: on every screen frame it moves along
+the track between two reported points and never leaves it. The playback
+times follow the even rhythm of the updates rather than their arrival
+times, which jitter, so the car doesn't speed up and slow down on screen.
+After a pause or a jump of more than 100 m it starts afresh. The camera's
+heading follows the road's, steadier the faster the car goes (time constant
+0.4 s standing, 1 s at 60 km/h): the eye sits far behind the car, and small
+steps of the heading would otherwise swing it sideways. The frame ticker
+runs only while the camera still has somewhere to go.
 
 The feeder publishes each update's position last. The app reports a new
 position once latitude and longitude with the same new timestamp are in, so
-the rest of that update is there too.
+the rest of that update is there too. Other changes (the first part of an
+update, speed while standing) are reported after 40 ms, always with the
+last complete position: a new latitude never goes out with the old
+longitude, which would put the car up to a metre beside the road.
+
+Measured with the route drawn on the map (50 s through KUKSA): no reported
+or camera position off the route, and on screen the route stays within
+1 px of the arrow at the car's row. Before these fixes, one update in five
+had a half-updated position and the route moved up to 15 px beside the
+arrow.
 
 Panning, zooming or turning the map stops following; a Follow button brings
 the camera back, and it comes back by itself after 15 seconds without
