@@ -31,6 +31,7 @@ works anywhere.
 | `Vehicle.TraveledDistance` | uint32, m | Trip counter (from the first value seen) |
 | `Vehicle.Powertrain.Range` | uint32, m | Range |
 | `Vehicle.Exterior.AirTemperature` | float, °C | Outside temperature |
+| `Vehicle.Cabin.Infotainment.Navigation.Route.GeoJSON` | string, GeoJSON | The route and its stops, set by another app (overlay, see below) |
 
 These are VSS 6.0 paths and types, as KUKSA Databroker 0.7.2 loads them by
 default (its `ListMetadata` call shows them). The app changes the position
@@ -105,9 +106,9 @@ the route line: the nearest place going the same way, and close ahead of
 the last one where the route passes a street twice. From there it finds the
 next turn and the next stop. More than 40 m from the line the vehicle counts
 as off the route, and the cluster shows no route, no stops and no panel. It
-works the same with positions over KUKSA from any feeder; the route comes
-from the app's own route file for now (another app handing over the route
-over KUKSA is issue #32).
+works the same with positions over KUKSA from any feeder. The route comes
+from the app's own route file, until another app sets one over KUKSA (see
+[the route from another app](#the-route-from-another-app)).
 
 The map gets the route from the app through
 `MapLibreMapController.setGeoJson`, which sets the data of a GeoJSON source
@@ -139,6 +140,43 @@ stop, at its sign:
 
 `name_en` is optional. A stop more than 40 m from the route is refused.
 The simulation, the feeder and the cluster all read the same file.
+
+### The route from another app
+
+In a car, the route comes from the app that plans or assigns it, for
+example a fleet app on the centre display. It hands the route to the
+cluster over KUKSA, like every other vehicle signal, so the two apps don't
+need to know each other:
+
+```text
+fleet app ──PublishValue──▶ KUKSA databroker ──Subscribe──▶ cluster
+(tools/set-route.sh)        Navigation.Route.GeoJSON        route, stops, panel
+```
+
+VSS has no signal for a route line or its stops, so this repository adds one
+in a VSS overlay, `vehicle/vss/route-overlay.json`:
+`Vehicle.Cabin.Infotainment.Navigation.Route.GeoJSON`, a string holding the
+same GeoJSON as the route file (the line and its stops). An empty string
+means no route. The databroker loads the overlay next to the standard VSS
+(`--vss vss_release_6.0.json,/overlay/route-overlay.json`, see
+[running it](#running-it)). The value is the whole route at once, about
+13 KB for the 6.6 km loop with six stops, sent only when the route changes.
+
+When the cluster reads the vehicle over KUKSA, it also follows this signal:
+
+- **No value yet** (no app has set a route, or the databroker lacks the
+  overlay): the cluster keeps its bundled route.
+- **A route:** the cluster switches to it at once, without a restart: the
+  line, the stops, the panel and the camera follow the new route. A route
+  that cannot be read is logged and ignored; the one shown stays.
+- **An empty string:** no route; the cluster shows no line, stops or panel.
+
+`tools/set-route.sh` sets a route from a file (`--route file.geojson`) or
+clears it (`--clear`), as a fleet app would. It checks the file first, the
+same way the cluster reads it, so a broken file never reaches the car.
+
+The standard `Navigation.DestinationSet` signals are not used: for a bus or
+shuttle the stops matter, not only the end.
 
 ## The camera
 
@@ -303,10 +341,20 @@ Through KUKSA, next to the development container:
 ```bash
 podman run -d --name kuksa-databroker \
   --network container:maplibre-ivi-spike \
-  ghcr.io/eclipse-kuksa/kuksa-databroker:0.7.2 --insecure
+  -v "$PWD/vehicle/vss:/overlay:ro" \
+  ghcr.io/eclipse-kuksa/kuksa-databroker:0.7.2 --insecure \
+  --vss vss_release_6.0.json,/overlay/route-overlay.json
 tools/drive-feeder.sh            # in the container; --time-scale 3 to hurry
 KUKSA_ADDRESS=127.0.0.1:55555 MAPLIBRE_IVI_DEMO=cluster \
   WIDTH=1440 HEIGHT=540 tools/run-example.sh
+```
+
+Then, as the app on the centre display would, set another route or clear it
+(in the container):
+
+```bash
+tools/set-route.sh --route my-route.geojson
+tools/set-route.sh --clear
 ```
 
 KUKSA's own CLI shows the values:
@@ -317,7 +365,9 @@ KUKSA's own CLI shows the values:
 `vehicle/` is a plain Dart package (no Flutter): the VSS paths, the
 route with its stops (`DriveRoute`, `RouteLine`), the guide along it
 (`RouteGuide`), the simulation, a KUKSA client to subscribe (`KuksaVehicleSignals`, reconnects
-after errors) and to publish (`KuksaPublisher`), and the feeder
+after errors) and to publish (`KuksaPublisher`), the route signal
+(`KuksaRoute`, `KuksaPublisher.publishRoute`, `bin/route.dart`), and the
+feeder
 (`bin/feeder.dart`). The gRPC code is generated from KUKSA's `kuksa.val.v2`
 protos, which are copied in `vehicle/proto/` (see its README for the source
 revision and how to regenerate).

@@ -39,6 +39,10 @@ import 'state.dart';
   return (host, p);
 }
 
+/// An error without what changes on each retry (the local port in a
+/// connection error), so a retry loop logs each kind of error once.
+String _errorKind(Object e) => e is GrpcError ? '${e.codeName}' : '$e';
+
 ClientChannel _channel(String address) {
   final (String host, int port) = parseKuksaAddress(address);
   // The databroker in AGL images and in our container runs without TLS.
@@ -124,10 +128,10 @@ class KuksaVehicleSignals implements VehicleSignals {
           _onResponse,
           onError: (Object e) {
             // Log the first error and each new one, not every retry.
-            final String text = '$e';
+            final String text = _errorKind(e);
             if (text != _lastError) {
               _lastError = text;
-              stderr.writeln('[kuksa] $text; retrying every 2 s');
+              stderr.writeln('[kuksa] $e; retrying every 2 s');
             }
             _reconnect();
           },
@@ -377,7 +381,123 @@ class KuksaPublisher {
     await send(values.where(isPosition));
   }
 
+  /// Sets the route the vehicle follows ([VssPath.route]): GeoJSON text,
+  /// or an empty string for none.
+  Future<void> publishRoute(String geojson) async {
+    final DateTime now = DateTime.now().toUtc();
+    await _client.publishValue(
+      PublishValueRequest(
+        signalId: SignalID(path: VssPath.route),
+        dataPoint: Datapoint(
+          timestamp: Timestamp(
+            seconds: Int64(now.millisecondsSinceEpoch ~/ 1000),
+            nanos: (now.microsecondsSinceEpoch % 1000000) * 1000,
+          ),
+          value: Value(string: geojson),
+        ),
+      ),
+    );
+  }
+
   Future<void> close() => _ch.shutdown();
+}
+
+/// The route another app sets over KUKSA ([VssPath.route]), resubscribing
+/// after errors.
+///
+/// [routes] gives the GeoJSON text each time it changes: an empty string
+/// when the route was cleared, and null while the databroker has no value
+/// for it (no app has set one yet, or the databroker lacks the overlay).
+class KuksaRoute {
+  /// Throws [FormatException] for a malformed address.
+  KuksaRoute(String address)
+    : _channelFactory = (() => _channel(address)),
+      _responses = null {
+    parseKuksaAddress(address);
+  }
+
+  /// Reads [responses] instead of a databroker, for tests.
+  KuksaRoute.fromResponses(Stream<SubscribeResponse> responses)
+    : _channelFactory = null,
+      _responses = responses;
+
+  final ClientChannel Function()? _channelFactory;
+  final Stream<SubscribeResponse>? _responses;
+  final StreamController<String?> _controller =
+      StreamController<String?>.broadcast();
+  ClientChannel? _ch;
+  StreamSubscription<SubscribeResponse>? _sub;
+  Timer? _retry;
+  bool _closed = false;
+  bool _started = false;
+  bool _seen = false; // a value (or its absence) was reported
+  String? _last;
+  String? _lastError;
+
+  Stream<String?> get routes {
+    if (!_started && !_closed) {
+      _started = true;
+      _connect();
+    }
+    return _controller.stream;
+  }
+
+  void _connect() {
+    if (_closed) return;
+    final Stream<SubscribeResponse>? responses = _responses;
+    if (responses != null) {
+      _sub = responses.listen(
+        _onResponse,
+        onError: (Object e) => stderr.writeln('[kuksa route] $e'),
+      );
+      return;
+    }
+    _ch = _channelFactory!();
+    _sub = VALClient(_ch!)
+        .subscribe(SubscribeRequest(signalPaths: <String>[VssPath.route]))
+        .listen(
+          _onResponse,
+          onError: (Object e) {
+            final String text = _errorKind(e);
+            if (text != _lastError) {
+              _lastError = text;
+              stderr.writeln('[kuksa route] $e; retrying every 2 s');
+            }
+            _reconnect();
+          },
+          onDone: _reconnect,
+          cancelOnError: true,
+        );
+  }
+
+  void _reconnect() {
+    if (_closed) return;
+    _sub = null;
+    unawaited(_ch?.shutdown());
+    _ch = null;
+    _retry?.cancel();
+    _retry = Timer(const Duration(seconds: 2), _connect);
+  }
+
+  void _onResponse(SubscribeResponse r) {
+    final Datapoint? dp = r.entries[VssPath.route];
+    if (dp == null) return;
+    final String? text = dp.hasValue() && dp.value.hasString()
+        ? dp.value.string
+        : null;
+    if (_seen && text == _last) return; // a resubscription repeats it
+    _seen = true;
+    _last = text;
+    if (!_controller.isClosed) _controller.add(text);
+  }
+
+  Future<void> close() async {
+    _closed = true;
+    _retry?.cancel();
+    await _sub?.cancel();
+    await _ch?.shutdown();
+    await _controller.close();
+  }
 }
 
 /// A latitude or longitude: its value, its timestamp in microseconds since

@@ -67,6 +67,8 @@ class _ClusterPageState extends State<ClusterPage> {
   StreamSubscription<VehicleState>? _sub;
   RouteGuide? _guide;
   RouteView? _routeView;
+  KuksaRoute? _routeSignal;
+  StreamSubscription<String?>? _routeSub;
   final ValueNotifier<RouteProgress?> _progress = ValueNotifier<RouteProgress?>(
     null,
   );
@@ -113,10 +115,11 @@ class _ClusterPageState extends State<ClusterPage> {
       await signals.close();
       return;
     }
-    if (route != null) {
-      _guide = RouteGuide(route);
-      _routeView = RouteView(_controller, route);
-    }
+    if (route != null) _useRoute(route);
+    // Over KUKSA another app can set the route; until it does, the
+    // bundled one stays.
+    _routeSignal = openRouteSignal();
+    _routeSub = _routeSignal?.routes.listen(_onRouteSignal);
     _signals = signals;
     _sub = signals.states.listen(_onState);
   }
@@ -131,6 +134,34 @@ class _ClusterPageState extends State<ClusterPage> {
   void _nextTheme() {
     setState(() => _theme = _theme.next);
     _loadStyle();
+  }
+
+  void _useRoute(DriveRoute? route) {
+    _routeView?.update(null); // takes the old route off the map
+    _guide = route == null ? null : RouteGuide(route);
+    _routeView = route == null ? null : RouteView(_controller, route);
+    _progress.value = null;
+    _camera.turnAhead = false;
+  }
+
+  void _onRouteSignal(String? geojson) {
+    if (geojson == null) return; // not set (yet): keep the route shown
+    if (geojson.isEmpty) {
+      debugPrint('route cleared over KUKSA');
+      _useRoute(null);
+      return;
+    }
+    try {
+      final DriveRoute route = DriveRoute.fromGeoJson(geojson);
+      debugPrint(
+        'route set over KUKSA: ${(route.line.length / 1000).toStringAsFixed(1)}'
+        ' km, ${route.stops.length} stops',
+      );
+      _useRoute(route);
+    } on Object catch (e) {
+      // A broken route never replaces a working one.
+      debugPrint('route over KUKSA ignored: $e');
+    }
   }
 
   void _onState(VehicleState s) {
@@ -166,6 +197,8 @@ class _ClusterPageState extends State<ClusterPage> {
   void dispose() {
     _sub?.cancel();
     _signals?.close();
+    _routeSub?.cancel();
+    _routeSignal?.close();
     _camera.dispose();
     for (final ChangeNotifier n in <ChangeNotifier>[
       _speed,

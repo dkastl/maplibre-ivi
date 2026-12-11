@@ -1,0 +1,37 @@
+{
+  "Vehicle": {
+    "type": "branch",
+    "description": "High-level vehicle data.",
+    "children": {
+      "Cabin": {
+        "type": "branch",
+        "description": "All in-cabin components, including doors.",
+        "children": {
+          "Infotainment": {
+            "type": "branch",
+            "description": "Infotainment system.",
+            "children": {
+              "Navigation": {
+                "type": "branch",
+                "description": "All navigation actions.",
+                "children": {
+                  "Route": {
+                    "type": "branch",
+                    "description": "The route the vehicle follows, as set by the app that plans or assigns it (for example a fleet app on the centre display). An overlay of maplibre-ivi, not part of COVESA VSS.",
+                    "children": {
+                      "GeoJSON": {
+                        "type": "sensor",
+                        "datatype": "string",
+                        "description": "The route as GeoJSON text: a FeatureCollection whose first LineString is the route in driving direction, and whose Point features with the property kind = stop are its stops (properties name and optionally name_en). An empty string means no route."
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
