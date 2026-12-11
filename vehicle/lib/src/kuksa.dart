@@ -324,6 +324,44 @@ class KuksaVehicleSignals implements VehicleSignals {
   }
 }
 
+/// Whether something writes the vehicle position into the databroker at
+/// [address] right now: its latitude gets a new timestamp (or value) within
+/// [window]. A source standing still counts too, since it keeps writing;
+/// values left from an earlier run don't. Null if the databroker cannot be
+/// reached.
+Future<bool?> kuksaPositionIsWritten(
+  String address, {
+  Duration window = const Duration(milliseconds: 2500),
+}) async {
+  final ClientChannel ch = _channel(address);
+  final VALClient client = VALClient(ch);
+  final Stopwatch watch = Stopwatch()..start();
+  try {
+    Datapoint? first;
+    while (true) {
+      final Datapoint dp = (await client.getValue(
+        GetValueRequest(signalId: SignalID(path: VssPath.latitude)),
+        options: CallOptions(timeout: const Duration(seconds: 2)),
+      )).dataPoint;
+      if (first == null) {
+        first = dp;
+      } else if (dp.timestamp != first.timestamp || dp.value != first.value) {
+        return true;
+      }
+      if (watch.elapsed >= window) return false;
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+    }
+  } on GrpcError catch (e) {
+    // No databroker (or none answering): for the caller to say.
+    return e.code == StatusCode.unavailable ||
+            e.code == StatusCode.deadlineExceeded
+        ? null
+        : false;
+  } finally {
+    await ch.shutdown();
+  }
+}
+
 /// Publishes vehicle states into a databroker, as a feeder or provider does.
 class KuksaPublisher {
   KuksaPublisher(String address) : _ch = _channel(address) {

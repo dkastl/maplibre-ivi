@@ -5,8 +5,9 @@
 #   tools/drive-feeder.sh [--address host:port] [--rate hz] [--time-scale x]
 #                         [--force]
 #
-# It refuses to start while something else already sends the vehicle
-# position (--force starts it anyway). The first start compiles the feeder
+# It refuses to start (exit 75) while something else already writes the
+# vehicle position, also while standing; the check takes 2.5 s (--force
+# starts it anyway). The first start compiles the feeder
 # and prints nothing for up to a minute: wait for its first line rather than
 # starting another.
 #

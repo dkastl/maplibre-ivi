@@ -359,9 +359,12 @@ tools/set-route.sh --route my-route.geojson
 tools/set-route.sh --clear
 ```
 
-The feeder refuses to start while the vehicle position in the databroker
-is already changing (another feeder, a simulator or a car): two sources
-would make the map jump between two places. `--force` starts it anyway.
+The feeder refuses to start (exit 75) while something else already writes
+the vehicle position into the databroker, also while it stands at a stop
+(another feeder, a simulator or a car): two sources would make the map jump
+between two places. It finds out by reading the position's timestamp for
+2.5 s before it starts; values left from an earlier run don't count.
+`--force` starts it anyway.
 Its first start compiles it and prints nothing for up to a minute, so wait
 for its first line before starting another.
 

@@ -4,9 +4,10 @@
 //   dart run maplibre_ivi_vehicle:feeder --route route.geojson \
 //       [--address 127.0.0.1:55555] [--rate 10] [--time-scale 1] [--force]
 //
-// It refuses to start while something else already sends the vehicle
-// position (another feeder, a simulator or a car): two sources make the map
-// jump between two places. --force starts it anyway.
+// It refuses to start (exit 75) while something else already writes the
+// vehicle position, also while standing (another feeder, a simulator or a
+// car): two sources make the map jump between two places. The check takes
+// 2.5 s. --force starts it anyway.
 //
 // Copyright (c) 2026, the maplibre-ivi contributors. BSD-2-Clause.
 
@@ -48,13 +49,19 @@ Future<void> main(List<String> args) async {
     tick: Duration(microseconds: (1e6 / rate).round()),
     timeScale: timeScale,
   );
-  if (!force && await _positionMoving(address)) {
-    stderr.writeln(
-      'The vehicle position in $address is changing: another feeder, a '
-      'simulator or a car already sends it. Stop it first, or start with '
-      '--force.',
-    );
-    exit(75);
+  if (!force) {
+    final bool? written = await kuksaPositionIsWritten(address);
+    if (written ?? false) {
+      stderr.writeln(
+        'Something already writes the vehicle position into $address: '
+        'another feeder, a simulator or a car. Stop it first, or start with '
+        '--force.',
+      );
+      exit(75);
+    }
+    if (written == null) {
+      stderr.writeln('No databroker at $address yet; trying to publish.');
+    }
   }
 
   final KuksaPublisher publisher = KuksaPublisher(address);
@@ -88,30 +95,6 @@ Future<void> main(List<String> args) async {
   await drive.close();
   await publisher.close();
   exit(0); // the other signal watch would keep the process alive
-}
-
-/// Whether something already sends the vehicle position into the
-/// databroker at [address]: the position changes within [window]. Values
-/// standing still from an earlier run don't count; a databroker that
-/// cannot be reached counts as no.
-Future<bool> _positionMoving(
-  String address, {
-  Duration window = const Duration(milliseconds: 2500),
-}) async {
-  final KuksaVehicleSignals signals = KuksaVehicleSignals(address);
-  (double, double)? first;
-  bool moving = false;
-  final StreamSubscription<VehicleState> sub = signals.states.listen((
-    VehicleState s,
-  ) {
-    final (double, double) p = (s.latitude, s.longitude);
-    first ??= p;
-    if (p != first) moving = true;
-  });
-  await Future<void>.delayed(window);
-  await sub.cancel();
-  await signals.close();
-  return moving;
 }
 
 Never _usage() {
