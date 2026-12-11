@@ -2,7 +2,11 @@
 // realistic speed, so the map demos drive without a car.
 //
 //   dart run maplibre_ivi_vehicle:feeder --route route.geojson \
-//       [--address 127.0.0.1:55555] [--rate 10] [--time-scale 1]
+//       [--address 127.0.0.1:55555] [--rate 10] [--time-scale 1] [--force]
+//
+// It refuses to start while something else already sends the vehicle
+// position (another feeder, a simulator or a car): two sources make the map
+// jump between two places. --force starts it anyway.
 //
 // Copyright (c) 2026, the maplibre-ivi contributors. BSD-2-Clause.
 
@@ -17,6 +21,7 @@ Future<void> main(List<String> args) async {
   String address = '127.0.0.1:55555';
   double rate = 10;
   double timeScale = 1;
+  bool force = false;
   for (int i = 0; i < args.length; i++) {
     String next() => i + 1 < args.length ? args[++i] : _usage();
     switch (args[i]) {
@@ -28,6 +33,8 @@ Future<void> main(List<String> args) async {
         rate = double.parse(next());
       case '--time-scale':
         timeScale = double.parse(next());
+      case '--force':
+        force = true;
       default:
         _usage();
     }
@@ -41,6 +48,15 @@ Future<void> main(List<String> args) async {
     tick: Duration(microseconds: (1e6 / rate).round()),
     timeScale: timeScale,
   );
+  if (!force && await _positionMoving(address)) {
+    stderr.writeln(
+      'The vehicle position in $address is changing: another feeder, a '
+      'simulator or a car already sends it. Stop it first, or start with '
+      '--force.',
+    );
+    exit(75);
+  }
+
   final KuksaPublisher publisher = KuksaPublisher(address);
   stdout.writeln('feeding $routePath into $address at $rate Hz');
 
@@ -74,10 +90,34 @@ Future<void> main(List<String> args) async {
   exit(0); // the other signal watch would keep the process alive
 }
 
+/// Whether something already sends the vehicle position into the
+/// databroker at [address]: the position changes within [window]. Values
+/// standing still from an earlier run don't count; a databroker that
+/// cannot be reached counts as no.
+Future<bool> _positionMoving(
+  String address, {
+  Duration window = const Duration(milliseconds: 2500),
+}) async {
+  final KuksaVehicleSignals signals = KuksaVehicleSignals(address);
+  (double, double)? first;
+  bool moving = false;
+  final StreamSubscription<VehicleState> sub = signals.states.listen((
+    VehicleState s,
+  ) {
+    final (double, double) p = (s.latitude, s.longitude);
+    first ??= p;
+    if (p != first) moving = true;
+  });
+  await Future<void>.delayed(window);
+  await sub.cancel();
+  await signals.close();
+  return moving;
+}
+
 Never _usage() {
   stderr.writeln(
     'usage: feeder --route <file.geojson> [--address host:port] '
-    '[--rate hz] [--time-scale x]',
+    '[--rate hz] [--time-scale x] [--force]',
   );
   exit(64);
 }

@@ -3,6 +3,12 @@
 # the demo with KUKSA_ADDRESS=127.0.0.1:55555 to follow it.
 #
 #   tools/drive-feeder.sh [--address host:port] [--rate hz] [--time-scale x]
+#                         [--force]
+#
+# It refuses to start while something else already sends the vehicle
+# position (--force starts it anyway). The first start compiles the feeder
+# and prints nothing for up to a minute: wait for its first line rather than
+# starting another.
 #
 # The databroker itself, next to the development container (shares its
 # localhost), with the route signal of tools/set-route.sh (run from the

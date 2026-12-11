@@ -359,6 +359,12 @@ tools/set-route.sh --route my-route.geojson
 tools/set-route.sh --clear
 ```
 
+The feeder refuses to start while the vehicle position in the databroker
+is already changing (another feeder, a simulator or a car): two sources
+would make the map jump between two places. `--force` starts it anyway.
+Its first start compiles it and prints nothing for up to a minute, so wait
+for its first line before starting another.
+
 KUKSA's own CLI shows the values:
 `kuksa-databroker-cli get Vehicle.Speed Vehicle.CurrentLocation.Heading`.
 
