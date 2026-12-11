@@ -19,6 +19,8 @@ import 'package:flutter/services.dart';
 import 'package:maplibre_ivi/maplibre_ivi.dart';
 import 'package:maplibre_ivi_vehicle/maplibre_ivi_vehicle.dart';
 
+import 'themes.dart';
+
 const String driveRouteAsset = 'assets/routes/imperial-palace-loop.geojson';
 
 /// The vehicle signal source for this run; see the file comment.
@@ -246,12 +248,17 @@ class FollowButton extends StatelessWidget {
 final Map<String, Future<String>> _drivingStyles = <String, Future<String>>{};
 
 /// A calmer version of the style at [baseUrl] for driving: 3D buildings
-/// (added if the style has none) and no labels. Written to a new temporary file once per style; returns its
-/// file:// URL, or [baseUrl] itself if the style cannot be loaded.
-Future<String> drivingStyle(String baseUrl) =>
-    _drivingStyles.putIfAbsent(baseUrl, () => _makeDrivingStyle(baseUrl));
+/// (added if the style has none), no labels, and recoloured for [theme] if
+/// given (OpenMapTiles styles; see themes.dart). Written to a new temporary
+/// file once per style and theme; returns its file:// URL, or [baseUrl]
+/// itself if the style cannot be loaded.
+Future<String> drivingStyle(String baseUrl, {MapTheme? theme}) =>
+    _drivingStyles.putIfAbsent(
+      '$baseUrl ${theme?.name}',
+      () => _makeDrivingStyle(baseUrl, theme),
+    );
 
-Future<String> _makeDrivingStyle(String baseUrl) async {
+Future<String> _makeDrivingStyle(String baseUrl, MapTheme? theme) async {
   final HttpClient http = HttpClient()
     ..connectionTimeout = const Duration(seconds: 5);
   try {
@@ -309,6 +316,8 @@ Future<String> _makeDrivingStyle(String baseUrl) async {
       });
     }
 
+    if (theme != null) applyTheme(style, theme);
+
     // A new file each time: nothing else can be writing it or have made it.
     final Directory dir = await Directory.systemTemp.createTemp(
       'maplibre-ivi-driving-',
@@ -318,7 +327,7 @@ Future<String> _makeDrivingStyle(String baseUrl) async {
     return Uri.file(file.path).toString();
   } catch (e) {
     debugPrint('driving style: $e; using $baseUrl');
-    _drivingStyles.remove(baseUrl); // try again next time
+    _drivingStyles.remove('$baseUrl ${theme?.name}'); // try again next time
     return baseUrl;
   } finally {
     http.close(force: true);

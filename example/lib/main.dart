@@ -15,6 +15,7 @@ import 'package:maplibre_ivi_vehicle/maplibre_ivi_vehicle.dart';
 
 import 'cluster.dart';
 import 'drive.dart';
+import 'themes.dart';
 
 const String _style = String.fromEnvironment(
   'STYLE_URL',
@@ -100,6 +101,16 @@ class _MapPageState extends State<MapPage> {
 
   /// The map style; a calmer driving version while driving.
   String _mapStyle = _style;
+  MapTheme _theme = MapTheme.fromEnvironment(MapTheme.day);
+
+  Future<void> _nextTheme() async {
+    setState(() => _theme = _theme.next);
+    final MapTheme theme = _theme;
+    final String style = await drivingStyle(themeBaseStyle, theme: theme);
+    if (mounted && _driving && theme == _theme) {
+      setState(() => _mapStyle = style);
+    }
+  }
 
   bool get _driving => _drive != null;
   bool _opening = false;
@@ -134,8 +145,11 @@ class _MapPageState extends State<MapPage> {
         _right.value = s.indicatorRight;
       });
     });
-    final String style = await drivingStyle(_style);
-    if (mounted && _driving) setState(() => _mapStyle = style);
+    final MapTheme theme = _theme;
+    final String style = await drivingStyle(themeBaseStyle, theme: theme);
+    if (mounted && _driving && theme == _theme) {
+      setState(() => _mapStyle = style);
+    }
   }
 
   void _stopDrive() {
@@ -262,6 +276,13 @@ class _MapPageState extends State<MapPage> {
                               isSelected: _driving,
                               onPressed: _toggleDrive,
                               icon: const Icon(Icons.directions_car),
+                            ),
+                            IconButton(
+                              tooltip:
+                                  'Map theme while driving: '
+                                  '${_theme.label}',
+                              onPressed: _driving ? _nextTheme : null,
+                              icon: Icon(_theme.icon),
                             ),
                             IconButton(
                               tooltip: 'Turn left',

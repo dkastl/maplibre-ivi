@@ -1,0 +1,194 @@
+// Driving themes: day, night and golden hour, made from one OpenMapTiles
+// style (OpenFreeMap "liberty") by recolouring its layers by role and
+// setting the style's light, which shades the 3D buildings.
+//
+// Copyright (c) 2026, the maplibre-ivi contributors. BSD-2-Clause.
+
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+
+/// The style the themes are made from: light, with 3D buildings.
+const String themeBaseStyle = String.fromEnvironment(
+  'THEME_BASE_STYLE_URL',
+  defaultValue: 'https://tiles.openfreemap.org/styles/liberty',
+);
+
+enum MapTheme {
+  day('Day', Icons.light_mode),
+  night('Night', Icons.dark_mode),
+  golden('Golden hour', Icons.wb_twilight);
+
+  const MapTheme(this.label, this.icon);
+
+  final String label;
+  final IconData icon;
+
+  MapTheme get next => values[(index + 1) % values.length];
+
+  /// The theme named by MAPLIBRE_IVI_THEME (day, night, golden), else
+  /// [fallback].
+  static MapTheme fromEnvironment(MapTheme fallback) {
+    final String? name = Platform.environment['MAPLIBRE_IVI_THEME'];
+    return values.where((MapTheme t) => t.name == name).firstOrNull ?? fallback;
+  }
+}
+
+/// The colours of one theme, by layer role.
+class _Palette {
+  const _Palette({
+    required this.background,
+    required this.landuse,
+    required this.green,
+    required this.water,
+    required this.casing,
+    required this.major,
+    required this.minor,
+    required this.path,
+    required this.rail,
+    required this.building,
+    required this.building3d,
+  });
+
+  final String background, landuse, green, water;
+  final String casing, major, minor, path, rail;
+  final String building, building3d;
+}
+
+/// The style's light per theme: it shades the sides of 3D buildings.
+/// Position: radial distance, azimuth (degrees from north), polar angle
+/// (degrees from straight up).
+const Map<MapTheme, Map<String, dynamic>> _lights =
+    <MapTheme, Map<String, dynamic>>{
+      // A high midday sun from the south-west.
+      MapTheme.day: <String, dynamic>{
+        'anchor': 'map',
+        'color': '#ffffff',
+        'intensity': 0.35,
+        'position': <num>[1.15, 210, 30],
+      },
+      // Moonlight from above.
+      MapTheme.night: <String, dynamic>{
+        'anchor': 'map',
+        'color': '#a9bcff',
+        'intensity': 0.3,
+        'position': <num>[1.5, 180, 45],
+      },
+      // A low sun from the west.
+      MapTheme.golden: <String, dynamic>{
+        'anchor': 'map',
+        'color': '#ffb05c',
+        'intensity': 0.55,
+        'position': <num>[1.5, 270, 78],
+      },
+    };
+
+const Map<MapTheme, _Palette> _palettes = <MapTheme, _Palette>{
+  // Dark ground and buildings, roads in warm, bright amber, so the road
+  // network stands out.
+  MapTheme.night: _Palette(
+    background: '#141821',
+    landuse: '#191e29',
+    green: '#16251c',
+    water: '#0b1a2a',
+    casing: '#0c0f15',
+    major: '#f2a33a',
+    minor: '#b98a4c',
+    path: '#5c4f3e',
+    rail: '#363b47',
+    building: '#2f3647',
+    building3d: '#465069',
+  ),
+  // Warm ground and buildings, as in the light of a low sun.
+  MapTheme.golden: _Palette(
+    background: '#f3d6a6',
+    landuse: '#eccb97',
+    green: '#c6b267',
+    water: '#5b7ea6',
+    casing: '#d49559',
+    major: '#fff1d2',
+    minor: '#fbe2b8',
+    path: '#f3d9ad',
+    rail: '#b5977a',
+    building: '#efbf86',
+    building3d: '#f5cd95',
+  ),
+};
+
+/// Recolours [style] (OpenMapTiles layers) for [theme], in place.
+void applyTheme(Map<String, dynamic> style, MapTheme theme) {
+  style['light'] = _lights[theme];
+  final _Palette? p = _palettes[theme];
+  if (p == null) return; // day: the base style's own colours
+
+  for (final Map<String, dynamic> layer
+      in (style['layers'] as List<dynamic>).cast<Map<String, dynamic>>()) {
+    final String id = layer['id'] as String;
+    final String? source = layer['source-layer'] as String?;
+    final String type = layer['type'] as String;
+    final Map<String, dynamic> paint =
+        (layer['paint'] ??= <String, dynamic>{}) as Map<String, dynamic>;
+
+    String? colour;
+    if (type == 'background') {
+      colour = p.background;
+    } else if (source == 'water' || source == 'waterway') {
+      colour = p.water;
+    } else if (id == 'park' ||
+        id.contains('wood') ||
+        id.contains('grass') ||
+        id.contains('pitch') ||
+        id.contains('track') && source == 'landuse' ||
+        id.contains('cemetery')) {
+      colour = p.green;
+    } else if (source == 'landuse' ||
+        source == 'landcover' ||
+        source == 'aeroway' ||
+        source == 'park') {
+      colour = p.landuse;
+    } else if (source == 'transportation') {
+      if (id.contains('rail')) {
+        colour = p.rail;
+      } else if (id.contains('casing')) {
+        colour = p.casing;
+      } else if (id.contains('path') || id.contains('pedestrian')) {
+        colour = p.path;
+      } else if (id.contains('motorway') ||
+          id.contains('trunk') ||
+          id.contains('primary') ||
+          id.contains('secondary') ||
+          id.contains('link')) {
+        colour = p.major;
+      } else {
+        colour = p.minor; // minor, street, service, track
+      }
+    } else if (source == 'building') {
+      colour = type == 'fill-extrusion' ? p.building3d : p.building;
+    }
+    if (colour == null) continue;
+
+    switch (type) {
+      case 'background':
+        paint['background-color'] = colour;
+      case 'fill':
+        paint
+          ..remove('fill-pattern')
+          ..['fill-color'] = colour
+          ..remove('fill-outline-color');
+      case 'line':
+        paint
+          ..remove('line-pattern')
+          ..['line-color'] = colour;
+      case 'fill-extrusion':
+        paint['fill-extrusion-color'] = colour;
+    }
+  }
+
+  // Hide what doesn't fit a recoloured map: shaded relief, boundaries.
+  (style['layers'] as List<dynamic>).removeWhere((dynamic l) {
+    final Map<String, dynamic> layer = l as Map<String, dynamic>;
+    return layer['type'] == 'raster' ||
+        layer['type'] == 'hillshade' ||
+        layer['source-layer'] == 'boundary';
+  });
+}

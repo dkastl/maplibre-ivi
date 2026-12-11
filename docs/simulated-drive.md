@@ -95,10 +95,32 @@ gestures (`MapLibreMap.onUserGesture`).
 While driving, the demo loads a calmer version of its style (`drivingStyle`
 in `example/lib/drive.dart`): no labels, since MapLibre draws them over 3D
 buildings and from close behind the car they show through walls, and 3D
-buildings added if the style has none (the cluster's dark "fiord" style has
-none). The changed style is built once per style, written to a new
-temporary file with its relative URLs made absolute, and loaded from there;
-if the style cannot be fetched within 10 seconds, the original is used.
+buildings added if the style has none. The changed style is built once per
+style and theme, written to a new temporary file with its relative URLs made
+absolute, and loaded from there; if the style cannot be fetched within 10
+seconds, the original is used.
+
+### Themes
+
+Three themes, made from one light OpenMapTiles style (OpenFreeMap
+"liberty"; `THEME_BASE_STYLE_URL` at build time for another) in
+`example/lib/themes.dart`:
+
+| Theme | Look |
+|---|---|
+| Day | the base style's own colours, a high sun from the south-west |
+| Night | dark ground and buildings, roads in bright amber, bluish moonlight |
+| Golden hour | warm ground and buildings, an orange light from a low sun in the west |
+
+Night and golden hour recolour the layers by their role (water, green,
+land use, road casing, major and minor roads, paths, rail, buildings) and
+drop shaded relief and boundaries. Each theme sets the style's light, which
+shades the sides of the 3D buildings.
+
+The button at the bottom right of the cluster switches the theme; in the
+normal demo, the theme button in the toolbar does so while driving. The
+cluster starts at night, the normal demo by day; `MAPLIBRE_IVI_THEME=day`,
+`night` or `golden` chooses the start theme.
 
 ## Running it
 

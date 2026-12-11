@@ -16,11 +16,7 @@ import 'package:maplibre_ivi/maplibre_ivi.dart';
 import 'package:maplibre_ivi_vehicle/maplibre_ivi_vehicle.dart';
 
 import 'drive.dart';
-
-const String _clusterStyle = String.fromEnvironment(
-  'CLUSTER_STYLE_URL',
-  defaultValue: 'https://tiles.openfreemap.org/styles/fiord',
-);
+import 'themes.dart';
 
 // On Gyoko-dori, between Tokyo Station and the Imperial Palace, heading to
 // the palace.
@@ -66,7 +62,8 @@ class _ClusterPageState extends State<ClusterPage> {
   late final DriverCamera _camera = DriverCamera(_controller);
   VehicleSignals? _signals;
   StreamSubscription<VehicleState>? _sub;
-  String? _style; // the driving version of the cluster style, once loaded
+  String? _style; // the themed driving style, once loaded
+  MapTheme _theme = MapTheme.fromEnvironment(MapTheme.night);
 
   // Notifiers instead of setState: only what changed repaints, the map and
   // the rest of the tree are not rebuilt. Rounded values notify only when
@@ -83,9 +80,7 @@ class _ClusterPageState extends State<ClusterPage> {
   @override
   void initState() {
     super.initState();
-    drivingStyle(_clusterStyle).then((String url) {
-      if (mounted) setState(() => _style = url);
-    });
+    _loadStyle();
     openVehicleSignals().then((VehicleSignals signals) {
       if (!mounted) {
         signals.close();
@@ -94,6 +89,18 @@ class _ClusterPageState extends State<ClusterPage> {
       _signals = signals;
       _sub = signals.states.listen(_onState);
     }, onError: (Object e) => debugPrint('no vehicle signals: $e'));
+  }
+
+  void _loadStyle() {
+    final MapTheme theme = _theme;
+    drivingStyle(themeBaseStyle, theme: theme).then((String url) {
+      if (mounted && theme == _theme) setState(() => _style = url);
+    });
+  }
+
+  void _nextTheme() {
+    setState(() => _theme = _theme.next);
+    _loadStyle();
   }
 
   void _onState(VehicleState s) {
@@ -223,6 +230,17 @@ class _ClusterPageState extends State<ClusterPage> {
           right: 0,
           bottom: 28,
           child: Center(child: FollowButton(camera: _camera)),
+        ),
+        Positioned(
+          right: 28,
+          bottom: 24,
+          child: IconButton(
+            tooltip: '${_theme.label}: tap for ${_theme.next.label}',
+            onPressed: _nextTheme,
+            iconSize: 40,
+            color: _dim,
+            icon: Icon(_theme.icon),
+          ),
         ),
       ],
     );
