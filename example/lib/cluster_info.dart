@@ -1,6 +1,6 @@
-// The cluster's readouts under the gauges: energy under the left one
-// (battery or fuel, and the range), time, outside temperature and trip
-// under the right one. Numbers bright, units small and dim; an icon only
+// The cluster's readouts: energy under the left gauge (battery or fuel),
+// the distances under the right one (range and trip), time and outside
+// temperature at the top centre. Numbers bright, units small and dim; an icon only
 // where the shape says more than a word.
 //
 // Copyright (c) 2026, the maplibre-ivi contributors. BSD-2-Clause.
@@ -39,18 +39,18 @@ Widget _reading(String value, String unit, {double size = 36}) {
             fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
           ),
         ),
-        TextSpan(
-          text: ' $unit',
-          style: TextStyle(color: _dim, fontSize: size * 0.6),
-        ),
+        if (unit.isNotEmpty)
+          TextSpan(
+            text: ' $unit',
+            style: TextStyle(color: _dim, fontSize: size * 0.6),
+          ),
       ],
     ),
   );
 }
 
 /// Energy: an electric vehicle's battery (a battery shape filled to the
-/// charge, a bolt while it charges) or a car's fuel (a bar from E to F),
-/// and the range.
+/// charge, a bolt while it charges) or a car's fuel (a bar from E to F).
 class EnergyPanel extends StatelessWidget {
   const EnergyPanel({
     super.key,
@@ -58,30 +58,18 @@ class EnergyPanel extends StatelessWidget {
     required this.battery,
     required this.fuel,
     required this.charging,
-    required this.range,
   });
 
   final ValueListenable<bool> electric;
   final ValueListenable<int?> battery; // %
   final ValueListenable<int?> fuel; // %
   final ValueListenable<bool> charging;
-  final ValueListenable<int?> range; // km
 
   @override
   Widget build(BuildContext context) {
     return ValueListenableBuilder<bool>(
       valueListenable: electric,
-      builder: (_, bool electric, _) => Column(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          if (electric) _battery() else _fuel(),
-          const SizedBox(height: 10),
-          ValueListenableBuilder<int?>(
-            valueListenable: range,
-            builder: (_, int? km, _) => _reading(km?.toString() ?? '–', 'km'),
-          ),
-        ],
-      ),
+      builder: (_, bool electric, _) => electric ? _battery() : _fuel(),
     );
   }
 
@@ -244,18 +232,63 @@ class _FuelPainter extends CustomPainter {
   bool shouldRepaint(_FuelPainter old) => old.percent != percent;
 }
 
-/// The time, large, and below it the outside temperature and the trip.
-class TripPanel extends StatefulWidget {
-  const TripPanel({super.key, required this.temperature, required this.trip});
+/// A small dim caption before a reading, such as TRIP.
+Widget _caption(String text) => Text(
+  '$text ',
+  style: const TextStyle(color: _dim, fontSize: 18, letterSpacing: 1),
+);
 
-  final ValueListenable<int?> temperature; // °C
+/// A thin upright line between two readings.
+Widget _divider() => Container(
+  width: 2,
+  height: 28,
+  margin: const EdgeInsets.symmetric(horizontal: 22),
+  color: _track,
+);
+
+/// The distances: the range left, and the trip.
+class DistancePanel extends StatelessWidget {
+  const DistancePanel({super.key, required this.range, required this.trip});
+
+  final ValueListenable<int?> range; // km
   final ValueListenable<double?> trip; // km
 
   @override
-  State<TripPanel> createState() => _TripPanelState();
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.baseline,
+      textBaseline: TextBaseline.alphabetic,
+      children: <Widget>[
+        _caption('RANGE'),
+        ValueListenableBuilder<int?>(
+          valueListenable: range,
+          builder: (_, int? km, _) =>
+              _reading(km?.toString() ?? '–', 'km', size: 32),
+        ),
+        _divider(),
+        _caption('TRIP'),
+        ValueListenableBuilder<double?>(
+          valueListenable: trip,
+          builder: (_, double? km, _) =>
+              _reading(km?.toStringAsFixed(1) ?? '–', 'km', size: 32),
+        ),
+      ],
+    );
+  }
 }
 
-class _TripPanelState extends State<TripPanel> {
+/// The time and the outside temperature, small, for the top centre.
+class ClockBar extends StatefulWidget {
+  const ClockBar({super.key, required this.temperature});
+
+  final ValueListenable<int?> temperature; // °C
+
+  @override
+  State<ClockBar> createState() => _ClockBarState();
+}
+
+class _ClockBarState extends State<ClockBar> {
   late final Timer _timer;
   DateTime _now = DateTime.now();
 
@@ -279,42 +312,17 @@ class _TripPanelState extends State<TripPanel> {
     final String time =
         '${_now.hour.toString().padLeft(2, '0')}:'
         '${_now.minute.toString().padLeft(2, '0')}';
-    return Column(
+    return Row(
       mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.baseline,
+      textBaseline: TextBaseline.alphabetic,
       children: <Widget>[
-        Text(
-          time,
-          style: const TextStyle(
-            color: _bright,
-            fontSize: 48,
-            fontFeatures: <FontFeature>[FontFeature.tabularFigures()],
-          ),
-        ),
-        const SizedBox(height: 6),
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            ValueListenableBuilder<int?>(
-              valueListenable: widget.temperature,
-              builder: (_, int? c, _) =>
-                  _reading(c?.toString() ?? '–', '°C', size: 30),
-            ),
-            Container(
-              width: 2,
-              height: 26,
-              margin: const EdgeInsets.symmetric(horizontal: 20),
-              color: _track,
-            ),
-            const Text(
-              'TRIP ',
-              style: TextStyle(color: _dim, fontSize: 18, letterSpacing: 1),
-            ),
-            ValueListenableBuilder<double?>(
-              valueListenable: widget.trip,
-              builder: (_, double? km, _) =>
-                  _reading(km?.toStringAsFixed(1) ?? '–', 'km', size: 30),
-            ),
-          ],
+        _reading(time, '', size: 32),
+        _divider(),
+        ValueListenableBuilder<int?>(
+          valueListenable: widget.temperature,
+          builder: (_, int? c, _) =>
+              _reading(c?.toString() ?? '–', '°C', size: 32),
         ),
       ],
     );

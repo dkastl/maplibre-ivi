@@ -32,7 +32,7 @@ works anywhere.
 | `Vehicle.Cabin.Door.Row1.PassengerSide.IsOpen` / `Row2.PassengerSide.IsOpen` | boolean | The bus's front and middle door (left side) |
 | `Vehicle.Cabin.StopRequest.IsRequested` | boolean | A passenger pressed the stop button (overlay, see below) |
 | `Vehicle.TraveledDistance` | uint32, m | Trip counter (from the first value seen) |
-| `Vehicle.Powertrain.Range` | uint32, m | Range, under the left gauge |
+| `Vehicle.Powertrain.Range` | uint32, m | Range, under the right gauge |
 | `Vehicle.Powertrain.FuelSystem.RelativeLevel` | uint8, % | Fuel bar from E to F (combustion) |
 | `Vehicle.Exterior.AirTemperature` | float, °C | Outside temperature |
 | `Vehicle.Powertrain.Type` | string attribute: COMBUSTION, HYBRID, ELECTRIC | Which gauges (see [electric drive](#electric-drive)) |
@@ -88,7 +88,7 @@ reported without a type, gives the electric cluster.
   power from −150 to 250 kW. Below zero, in green, the motor brakes the bus
   and charges the battery (regeneration).
 - **Battery instead of tank.** Under the left gauge, a battery filled to
-  the charge, the percentage and the range. While the motor charges it, a
+  the charge, and the percentage. While the motor charges it, a
   green bolt lights in the battery. A car shows a fuel bar from E to F
   instead. Both turn amber at 20 % and red at 10 %.
 - **One gear.** P while standing, D while driving, as before.
