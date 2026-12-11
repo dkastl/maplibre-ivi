@@ -79,6 +79,17 @@ street the car drove along, so it doesn't swing through buildings in turns,
 and it shows the street towards the horizon. The car stays at a fixed place
 on screen, which follows from that geometry.
 
+Like a navigation app, the camera adapts to the drive. In town (up to
+20 km/h) and while a turn signal is on, which comes on before each turn, it
+is closer and lower (0.8 times those distances); towards 70 km/h it pulls
+back and up to 1.4 times, showing more of the road and the skyline. All
+three distances change by one factor, so the car stays at the same place on
+screen. The change is gradual: it starts closing in at once and is close
+within a few seconds, and it pulls back more slowly, so it never feels
+jumpy. Over KUKSA it uses the speed and turn signals of any feeder; a turn
+counts as going on for 1.5 s after the signal goes off, so a feeder that
+sends the blinking lamp rather than a steady signal works too.
+
 Positions arrive ten times a second from the feeder (twenty from the
 built-in drive). The camera keeps the track of reported positions and plays
 it back about one and a half updates behind the newest point, so the next
@@ -150,6 +161,13 @@ full detail, far ones at a lower zoom. This applies only above 60° of
 pitch. To keep the skyline, the driving style draws 3D buildings from zoom
 13 (the tiles carry buildings from 13; most styles start them at 14).
 
+Loading more detail farther out does not show more skyline from the chase
+camera: with MapLibre's tile detail scale lowered from 1 to 0.1 the picture
+stayed the same, while rendering took up to twice as long. The source's
+most detailed tiles (zoom 14, about 2 km wide here) already cover the near
+city. `MAPLIBRE_IVI_TILE_LOD_SCALE` overrides the scale for such
+comparisons (smaller: more detail farther out).
+
 `MAPLIBRE_IVI_STATS=1` logs the map's frame rate and render times every
 5 seconds. The map renders only when something changes, so a car waiting at
 a light shows a low rate. With a GPU, as on target hardware, the default
@@ -176,13 +194,15 @@ must be an OpenMapTiles style.
 | Theme | Look |
 |---|---|
 | Day | the base style's own colours, a high sun from the south-west |
-| Night | dark ground and buildings, roads in bright amber, bluish moonlight |
+| Night | dark ground, roads in bright amber, buildings lit in blue from behind the viewer |
 | Golden hour | warm ground and buildings, an orange light from a low sun in the west |
 
 Night and golden hour recolour the layers by their role (water, green,
 land use, road casing, major and minor roads, paths, rail, buildings) and
 drop shaded relief and boundaries. Each theme sets the style's light, which
-shades the sides of the 3D buildings.
+shades the sides of the 3D buildings. At night the light is anchored to the
+screen rather than the map: the building faces turned towards the viewer
+are always lit, so the skyline stands out against the dark sky.
 
 ![Night](images/cluster-night.png)
 ![Golden hour](images/cluster-golden.png)

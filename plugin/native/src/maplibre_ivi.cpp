@@ -646,7 +646,15 @@ void MapThread(MlIviMap* m, MlIviMapOptions options, std::string style_url,
   if (options.tile_lod_mode == 1) {
     m->map->setTileLodMode(mln::TileLodMode::Distance);
   }
-  if (options.tile_lod_scale > 0) m->map->setTileLodScale(options.tile_lod_scale);
+  double lod_scale = options.tile_lod_scale;
+  // MAPLIBRE_IVI_TILE_LOD_SCALE overrides it, to compare settings.
+  if (const char* v = getenv("MAPLIBRE_IVI_TILE_LOD_SCALE"); v != nullptr && v[0]) {
+    char* end = nullptr;
+    const double parsed = strtod(v, &end);
+    // Only a whole, finite, positive number; anything else is ignored.
+    if (end != v && *end == '\0' && std::isfinite(parsed) && parsed > 0) lod_scale = parsed;
+  }
+  if (lod_scale > 0) m->map->setTileLodScale(lod_scale);
   if (!style_url.empty()) m->map->getStyle().loadURL(style_url);
 
   {
