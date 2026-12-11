@@ -49,14 +49,16 @@ The simulation (`vehicle/lib/src/route_drive.dart`) computes a speed profile
 along the route: about 45 km/h on city streets, varying along the road by up
 to ±30 %, and about 60 km/h (±15 %) on long straight stretches, where the
 roads are wide. The route has no road classes, so the distance between
-corners (more than 45°) stands in for them: up to 150 m apart is a city
-street, 500 m or more an open road, with a blend in between. Slower in bends (at most 1.8 m/s² sideways), braking at 1.6 m/s² and
-speeding up at 1.2 m/s². Each lap, about half of the traffic lights at the
+corners (more than 45°) stands in for them: corners about 200 m apart or
+closer mean a city street, about 550 m or more an open road, with a blend
+in between. The car slows down in bends (at most 1.8 m/s² sideways), brakes
+at 1.6 m/s² and speeds up at 1.2 m/s². Each lap, about half of the traffic lights at the
 turns are red: the car stops 8 m before the corner for 4 to 14 seconds. It
 also stops at the end of each lap for 4 seconds. An automatic five-speed
 gearbox (shifting later when speeding up hard) gives the engine speed, which
-rises under load and drops when coasting. A seed makes a drive repeatable when it is stepped with a fixed time step
-(as the tests do; live, the steps follow the clock).
+rises under load and drops when coasting. A seed makes a drive repeatable
+when it is stepped with a fixed time step (as the tests do; live, the steps
+follow the clock).
 The car stays on the road because it only ever moves along the route line.
 Its heading is the direction of the road from 15 m behind to 25 m ahead, so
 small kinks in the route line don't swing the heading-up map. A route whose

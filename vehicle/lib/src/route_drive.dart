@@ -91,8 +91,9 @@ class RouteDrive implements VehicleSignals {
   /// ±30 %, as traffic and the road do.
   final double cruiseSpeed;
 
-  /// Average km/h on long straight stretches (500 m or more between
-  /// corners), where the roads are wide; it varies by up to ±15 %.
+  /// Average km/h on long straight stretches (corners about 550 m or more
+  /// apart), where the roads are wide; it varies by up to ±15 %. Set on its
+  /// own, not relative to [cruiseSpeed].
   final double openRoadSpeed;
 
   /// The chance that a traffic light at a turn is red, each lap.
@@ -188,7 +189,8 @@ class RouteDrive implements VehicleSignals {
 
     _turns = _findTurns();
     // City or open road: long stretches between corners are the wide
-    // roads. 0 up to 150 m between corners, 1 from 500 m.
+    // roads. 0 up to 150 m between turn signals (corners about 200 m
+    // apart), 1 from 500 m (about 550 m).
     double openAt(double s) {
       if (_turns.isEmpty) return 1;
       double before = double.negativeInfinity, after = double.infinity;
