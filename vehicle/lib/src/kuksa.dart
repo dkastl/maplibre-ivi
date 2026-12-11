@@ -148,6 +148,8 @@ class KuksaVehicleSignals implements VehicleSignals {
           _onResponse,
           onError: (Object e) {
             // Tried again with the next reconnect; until then no requests.
+            // A databroker that is down is the main subscription's to log.
+            if (e is GrpcError && e.code == StatusCode.unavailable) return;
             if (!_overlayMissingLogged) {
               _overlayMissingLogged = true;
               stderr.writeln(
@@ -466,8 +468,14 @@ class KuksaPublisher {
         );
       }
     }
-    await send(values.where((e) => !isPosition(e)));
-    await send(values.where(isPosition));
+    try {
+      await send(values.where((e) => !isPosition(e)));
+      await send(values.where(isPosition));
+    } on GrpcError catch (e) {
+      // The databroker may restart and lose the request: send it again.
+      if (e.code == StatusCode.unavailable) _sentRequest = null;
+      rethrow;
+    }
   }
 
   bool _overlayMissing = false;

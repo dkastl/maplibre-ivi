@@ -493,10 +493,16 @@ class RouteDrive implements VehicleSignals {
       final bool request = _random.nextDouble() < requestChance;
       final bool waiting = _random.nextDouble() < waitingChance;
       if (request) {
-        // Pressed somewhere after the last stop, at least 80 m before this.
-        final double last = stop.along - 80;
-        final double first = math.min(previous + 20, last);
-        _presses.add(first + _random.nextDouble() * (last - first));
+        // Pressed somewhere after the last stop (never before it, or its
+        // doors would end this request), up to 80 m before this one.
+        final double first = previous + 20;
+        final double last = math.max(first, stop.along - 80);
+        _presses.add(
+          math.min(
+            first + _random.nextDouble() * (last - first),
+            stop.along - 10,
+          ),
+        );
       }
       previous = stop.along;
       // Nobody to get off or on: the bus passes.
@@ -538,10 +544,9 @@ class RouteDrive implements VehicleSignals {
         (_atBusStop
             ? _stopLeft <= doorsClosedBefore
             : s >= stopAt && s - stopAt < pullOutDistance);
-    // Keep blinking while waiting at a red light in the turn.
-    if (pullingOut) {
-      right = true;
-    } else if (v > 0 || _atLight) {
+    // Keep blinking while waiting at a red light in the turn. A turn right
+    // after the stop is signalled instead of pulling out.
+    if (v > 0 || _atLight) {
       for (final (double from, double to, bool isRight) in _turns) {
         if (s >= from && s <= to) {
           if (isRight) {
@@ -553,6 +558,7 @@ class RouteDrive implements VehicleSignals {
         }
       }
     }
+    if (pullingOut && !left) right = true;
     final (double lat, double lon) = _line.toLatLon(x, y);
     return VehicleState(
       latitude: lat,

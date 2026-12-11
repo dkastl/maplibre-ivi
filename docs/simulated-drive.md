@@ -116,15 +116,16 @@ sequence:
    doors instead of the distance: 「ドア開」 / "Doors open". The request
    ends as the doors open.
 3. **Hazard lights.** Both arrows blink together while the bus stands
-   there (with the hazard signal on; not standard for route buses in
-   Japan, so the feeder does it only on request).
-4. **Doors closed.** Once the doors have closed again, a green check and
+   there with the doors open (with the hazard signal on; not standard for
+   route buses in Japan, so the feeder does it only on request). They go
+   off when the doors close, for the indicator.
+4. **Doors closed.** Once the doors have closed again, a quiet check and
    「ドア閉」 / "Doors closed". It only says that the doors are closed and no
    one asked to stop. It is not a signal to go: when to go is the driver's
    call, after looking.
 5. **Pulling out.** The right indicator, from when the doors are closed
    until the bus is back in its lane, 30 m on (left-hand traffic: the bus
-   pulls out to the right).
+   pulls out to the right). A turn within those 30 m is signalled instead.
 
 The simulation plays this at each stop. Before a stop a passenger presses
 the button somewhere after the last stop (70 % of the time), and people

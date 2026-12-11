@@ -419,7 +419,6 @@ class GuidancePanel extends StatelessWidget {
   static const Color _dim = Color(0xFF9AA3B2);
   static const Color _stop = Color(0xFFF8B500);
   static const Color _request = Color(0xFFE8452C);
-  static const Color _ok = Color(0xFF3DDC84);
 
   @override
   Widget build(BuildContext context) {
@@ -506,7 +505,8 @@ class GuidancePanel extends StatelessWidget {
         ? Row(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              const Icon(Icons.check_circle, color: _ok, size: 34),
+              // Neutral, not green: a statement, not "go".
+              const Icon(Icons.check_circle_outline, color: _dim, size: 34),
               const SizedBox(width: 10),
               _twoLines('ドア閉', 'Doors closed', _text),
             ],
