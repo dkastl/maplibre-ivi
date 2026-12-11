@@ -24,6 +24,14 @@ import 'themes.dart';
 
 const String driveRouteAsset = 'assets/routes/imperial-palace-loop.geojson';
 
+/// The route another app sets over KUKSA (see `vehicle/bin/route.dart`),
+/// when the demo reads the vehicle from KUKSA; null otherwise.
+KuksaRoute? openRouteSignal() {
+  final String? address = Platform.environment['KUKSA_ADDRESS'];
+  if (address == null || address.isEmpty) return null;
+  return KuksaRoute(address);
+}
+
 /// The demo's route, with its stops.
 Future<DriveRoute> loadDriveRoute() async =>
     DriveRoute.fromGeoJson(await rootBundle.loadString(driveRouteAsset));

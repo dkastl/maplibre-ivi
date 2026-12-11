@@ -20,6 +20,12 @@ abstract final class VssPath {
   static const String indicatorRight =
       'Vehicle.Body.Lights.DirectionIndicator.Right.IsSignaling';
 
+  /// The route the vehicle follows, as GeoJSON text (string): not in COVESA
+  /// VSS but an overlay of this repository, `vss/route-overlay.json`, which
+  /// the databroker must load. Not in [all]: it is read on its own.
+  static const String route =
+      'Vehicle.Cabin.Infotainment.Navigation.Route.GeoJSON';
+
   static const List<String> all = <String>[
     speed,
     latitude,

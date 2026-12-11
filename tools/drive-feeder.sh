@@ -5,10 +5,13 @@
 #   tools/drive-feeder.sh [--address host:port] [--rate hz] [--time-scale x]
 #
 # The databroker itself, next to the development container (shares its
-# localhost):
+# localhost), with the route signal of tools/set-route.sh (run from the
+# repository root):
 #   podman run -d --name kuksa-databroker \
 #     --network container:maplibre-ivi-spike \
-#     ghcr.io/eclipse-kuksa/kuksa-databroker:0.7.2 --insecure
+#     -v "$PWD/vehicle/vss:/overlay:ro" \
+#     ghcr.io/eclipse-kuksa/kuksa-databroker:0.7.2 --insecure \
+#     --vss vss_release_6.0.json,/overlay/route-overlay.json
 #
 # Copyright (c) 2026, the maplibre-ivi contributors. BSD-2-Clause.
 set -euo pipefail
