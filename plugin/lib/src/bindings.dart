@@ -157,6 +157,12 @@ class Bindings {
               void Function(Pointer<MlIviMap>, double)
             >('mlivi_map_bearing_by')
           : ((Pointer<MlIviMap> _, double _) {}),
+      setGeoJson = lib.providesSymbol('mlivi_map_set_geojson')
+          ? lib.lookupFunction<
+              Int32 Function(Pointer<MlIviMap>, Pointer<Utf8>, Pointer<Utf8>),
+              int Function(Pointer<MlIviMap>, Pointer<Utf8>, Pointer<Utf8>)
+            >('mlivi_map_set_geojson')
+          : null,
       destroy = lib
           .lookupFunction<
             Void Function(Pointer<MlIviMap>),
@@ -200,6 +206,8 @@ class Bindings {
     int,
   )?
   easeTo;
+  final int Function(Pointer<MlIviMap>, Pointer<Utf8>, Pointer<Utf8>)?
+  setGeoJson;
   final void Function(Pointer<MlIviMap>) destroy;
   final Pointer<Utf8> Function() lastError;
 }

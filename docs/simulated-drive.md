@@ -43,7 +43,10 @@ camera section below).
 ordinary roads: Gyoko-dori, Hibiya-dori, Harumi-dori, Uchibori-dori past
 Sakuradamon to Hanzomon, Daikancho-dori through Kitanomaru, and back. It was
 computed once with OSRM from OpenStreetMap data (© OpenStreetMap
-contributors, ODbL).
+contributors, ODbL). It has six stops, real bus stops from OpenStreetMap on
+the side where the bus stops (Japan drives on the left), from 丸の内マイプラザ
+to 東京駅丸の内北口; see [the route and its stops](#the-route-ahead-and-the-stops)
+for the file format.
 
 The simulation (`vehicle/lib/src/route_drive.dart`) computes a speed profile
 along the route: about 45 km/h on city streets, varying along the road by up
@@ -54,7 +57,9 @@ closer mean a city street, about 550 m or more an open road, with a blend
 in between. The car slows down in bends (at most 1.8 m/s² sideways), brakes
 at 1.6 m/s² and speeds up at 1.2 m/s². Each lap, about half of the traffic lights at the
 turns are red: the car stops 8 m before the corner for 4 to 14 seconds. It
-also stops at the end of each lap for 4 seconds. An automatic five-speed
+stops for 12 seconds at each stop of the route, for people to get on and
+off (the light at a corner shortly after a stop is always green), and at the
+end of each lap for 4 seconds. An automatic five-speed
 gearbox (shifting later when speeding up hard) gives the engine speed, which
 rises under load and drops when coasting. A seed makes a drive repeatable
 when it is stepped with a fixed time step (as the tests do; live, the steps
@@ -70,6 +75,71 @@ car waits at a red light, and go off when the turn is done: 4 left and 6 right
 turns per lap. A turn right after the start is signalled once the car pulls
 away from the stop, not before it.
 
+## The route ahead and the stops
+
+![The next stop: its sign, its name and where the bus stops](images/cluster-route-stop.png)
+
+The cluster shows the route like a navigation system for a shuttle bus:
+
+- **The route ahead** as a blue line on the road, from just behind the
+  vehicle to 2 km ahead, below the buildings.
+- **The stops** as signs standing at the roadside, where the stop really is:
+  a pole with a plate facing the traffic. The next stop is taller and
+  yellow, the ones after it (within 2 km) smaller and grey-blue, and the
+  stops already passed are gone. From 400 m before the next stop its name
+  stands above its sign, in Japanese and English, and the place where the
+  bus stops is marked yellow in the lane next to the kerb, from 14 m before
+  the sign to 4 m after it.
+- **A panel** at the top with the next turn (its direction and distance,
+  within 800 m) and the next stop (its name and distance, "here" while
+  standing at it). Distances are rounded as a driver reads them.
+- **The camera** closes in 60 m before each turn of the route, as it does
+  for a turn signal (see [the camera](#the-camera)), so it no longer depends
+  on the turn signal alone.
+
+Nothing in the cluster counts down or hurries: the driver needs to know
+where to stop, not how fast to get there.
+
+The guide (`RouteGuide` in the `vehicle` package) matches each position to
+the route line: the nearest place going the same way, and close ahead of
+the last one where the route passes a street twice. From there it finds the
+next turn and the next stop. More than 40 m from the line the vehicle counts
+as off the route, and the cluster shows no route, no stops and no panel. It
+works the same with positions over KUKSA from any feeder; the route comes
+from the app's own route file for now (another app handing over the route
+over KUKSA is issue #32).
+
+The map gets the route from the app through
+`MapLibreMapController.setGeoJson`, which sets the data of a GeoJSON source
+of the style (`mlivi_map_set_geojson` in the C API). The driving style
+declares the sources and layers (`example/lib/route_view.dart`); the app
+sends the line again when the vehicle has moved 20 m and the stops when the
+next stop changes, and the data stays across theme changes. In the container
+the route costs about 1 ms per frame: 45 to 50 fps while driving instead of
+50 to 54.
+
+Stop names in the panel need a Japanese font, which an AGL image may not
+have: the example bundles Noto Sans JP, cut down to kana and the common
+kanji (1.9 MB, SIL Open Font License; see `example/assets/fonts/`). The map
+draws the names with the style's own glyphs.
+
+### The route file
+
+A GeoJSON FeatureCollection: the first LineString is the route (a loop,
+drawn in the driving direction), and each Point with `"kind": "stop"` is a
+stop, at its sign:
+
+```json
+{
+  "type": "Feature",
+  "properties": { "kind": "stop", "name": "日比谷", "name_en": "Hibiya" },
+  "geometry": { "type": "Point", "coordinates": [139.7601799, 35.6758106] }
+}
+```
+
+`name_en` is optional. A stop more than 40 m from the route is refused.
+The simulation, the feeder and the cluster all read the same file.
+
 ## The camera
 
 A chase camera (`DriverCamera` in `example/lib/drive.dart`) sits 40 m behind
@@ -81,7 +151,8 @@ on screen, which follows from that geometry.
 
 Like a navigation app, the camera adapts to the drive. In town (up to
 20 km/h) and while a turn signal is on, which comes on before each turn, it
-is closer and lower (0.8 times those distances); towards 70 km/h it pulls
+is closer and lower (0.8 times those distances), and so it is 60 m before
+each turn of the route (when there is one); towards 70 km/h it pulls
 back and up to 1.4 times, showing more of the road and the skyline. All
 three distances change by one factor, so the car stays at the same place on
 screen. The change is gradual: it starts closing in at once and is close
@@ -244,7 +315,8 @@ KUKSA's own CLI shows the values:
 ## The `vehicle` package
 
 `vehicle/` is a plain Dart package (no Flutter): the VSS paths, the
-simulation, a KUKSA client to subscribe (`KuksaVehicleSignals`, reconnects
+route with its stops (`DriveRoute`, `RouteLine`), the guide along it
+(`RouteGuide`), the simulation, a KUKSA client to subscribe (`KuksaVehicleSignals`, reconnects
 after errors) and to publish (`KuksaPublisher`), and the feeder
 (`bin/feeder.dart`). The gRPC code is generated from KUKSA's `kuksa.val.v2`
 protos, which are copied in `vehicle/proto/` (see its README for the source

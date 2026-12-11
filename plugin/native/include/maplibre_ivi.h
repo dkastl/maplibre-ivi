@@ -74,6 +74,13 @@ MLIVI_EXPORT void mlivi_map_look_at(MlIviMap* map, double eye_latitude,
                                     double eye_longitude, double eye_altitude,
                                     double target_latitude,
                                     double target_longitude);
+/* Sets the data of the style's GeoJSON source source_id (a GeoJSON text).
+ * The style declares the source; the data stays across style changes and
+ * applies as soon as a style with that source has loaded. Returns 0 (see
+ * mlivi_last_error) if the text is not valid GeoJSON. Parses on the calling
+ * thread. Added after the first version: check for the symbol. */
+MLIVI_EXPORT int mlivi_map_set_geojson(MlIviMap* map, const char* source_id,
+                                       const char* geojson);
 /* Gestures, in logical pixels of the map view. */
 MLIVI_EXPORT void mlivi_map_move_by(MlIviMap* map, double dx, double dy);
 MLIVI_EXPORT void mlivi_map_scale_by(MlIviMap* map, double scale, double x,

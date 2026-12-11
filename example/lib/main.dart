@@ -125,7 +125,7 @@ class _MapPageState extends State<MapPage> {
     _opening = true;
     final VehicleSignals signals;
     try {
-      signals = await openVehicleSignals();
+      signals = await openVehicleSignals(await loadDriveRoute());
     } catch (e) {
       debugPrint('cannot start the drive: $e');
       return;

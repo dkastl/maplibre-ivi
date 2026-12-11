@@ -16,6 +16,7 @@ import 'package:maplibre_ivi/maplibre_ivi.dart';
 import 'package:maplibre_ivi_vehicle/maplibre_ivi_vehicle.dart';
 
 import 'drive.dart';
+import 'route_view.dart';
 import 'themes.dart';
 
 // On Gyoko-dori, between Tokyo Station and the Imperial Palace, heading to
@@ -44,6 +45,8 @@ class ClusterApp extends StatelessWidget {
       theme: ThemeData(
         brightness: Brightness.dark,
         scaffoldBackgroundColor: _background,
+        // Stop names in Japanese, also where the system has no such font.
+        fontFamilyFallback: const <String>['Noto Sans JP'],
       ),
       home: const ClusterPage(),
     );
@@ -62,6 +65,11 @@ class _ClusterPageState extends State<ClusterPage> {
   late final DriverCamera _camera = DriverCamera(_controller);
   VehicleSignals? _signals;
   StreamSubscription<VehicleState>? _sub;
+  RouteGuide? _guide;
+  RouteView? _routeView;
+  final ValueNotifier<RouteProgress?> _progress = ValueNotifier<RouteProgress?>(
+    null,
+  );
   String? _style; // the themed driving style, once loaded
   MapTheme _theme = MapTheme.fromEnvironment(MapTheme.night);
 
@@ -81,14 +89,27 @@ class _ClusterPageState extends State<ClusterPage> {
   void initState() {
     super.initState();
     _loadStyle();
-    openVehicleSignals().then((VehicleSignals signals) {
-      if (!mounted) {
-        signals.close();
-        return;
-      }
-      _signals = signals;
-      _sub = signals.states.listen(_onState);
-    }, onError: (Object e) => debugPrint('no vehicle signals: $e'));
+    _start();
+  }
+
+  Future<void> _start() async {
+    final DriveRoute route;
+    final VehicleSignals signals;
+    try {
+      route = await loadDriveRoute();
+      signals = await openVehicleSignals(route);
+    } catch (e) {
+      debugPrint('no vehicle signals: $e');
+      return;
+    }
+    if (!mounted) {
+      await signals.close();
+      return;
+    }
+    _guide = RouteGuide(route);
+    _routeView = RouteView(_controller, route);
+    _signals = signals;
+    _sub = signals.states.listen(_onState);
   }
 
   void _loadStyle() {
@@ -120,6 +141,15 @@ class _ClusterPageState extends State<ClusterPage> {
     }
     if (s.airTemperature != null)
       _temperature.value = s.airTemperature!.round();
+    final RouteProgress? p = _guide?.update(s);
+    _progress.value = p;
+    _routeView?.update(p);
+    // Close in before a turn of the route, like for a turn signal.
+    _camera.turnAhead =
+        p != null &&
+        p.offRoute <= RouteGuide.offRouteAfter &&
+        p.toTurn != null &&
+        p.toTurn! < 60;
     _camera.update(s);
   }
 
@@ -136,6 +166,7 @@ class _ClusterPageState extends State<ClusterPage> {
       _range,
       _trip,
       _temperature,
+      _progress,
     ]) {
       n.dispose();
     }
@@ -215,6 +246,12 @@ class _ClusterPageState extends State<ClusterPage> {
           right: 600,
           top: 22,
           child: _TopBar(range: _range, trip: _trip, temperature: _temperature),
+        ),
+        Positioned(
+          left: 0,
+          right: 0,
+          top: 92,
+          child: Center(child: GuidancePanel(progress: _progress)),
         ),
         Positioned(
           left: 520,

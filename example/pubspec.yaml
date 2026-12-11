@@ -19,3 +19,8 @@ flutter:
   uses-material-design: true
   assets:
     - assets/routes/
+  fonts:
+    # Japanese names on systems without a Japanese font; see the README there.
+    - family: Noto Sans JP
+      fonts:
+        - asset: assets/fonts/NotoSansJP-Regular-subset.otf
