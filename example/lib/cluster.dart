@@ -38,7 +38,11 @@ const Color _accent = Color(0xFFE53935);
 const Color _charge = Color(0xFF3DDC84); // regeneration: charging
 
 class ClusterApp extends StatelessWidget {
-  const ClusterApp({super.key});
+  const ClusterApp({super.key, this.mode = DemoMode.shuttle});
+
+  /// What the cluster shows of the route, and which vehicle it simulates
+  /// without KUKSA.
+  final DemoMode mode;
 
   @override
   Widget build(BuildContext context) {
@@ -51,13 +55,15 @@ class ClusterApp extends StatelessWidget {
         // Stop names in Japanese, also where the system has no such font.
         fontFamilyFallback: const <String>['Noto Sans JP'],
       ),
-      home: const ClusterPage(),
+      home: ClusterPage(mode: mode),
     );
   }
 }
 
 class ClusterPage extends StatefulWidget {
-  const ClusterPage({super.key});
+  const ClusterPage({super.key, this.mode = DemoMode.shuttle});
+
+  final DemoMode mode;
 
   @override
   State<ClusterPage> createState() => _ClusterPageState();
@@ -116,7 +122,7 @@ class _ClusterPageState extends State<ClusterPage> {
     );
     final VehicleSignals signals;
     try {
-      signals = await openVehicleSignals(route);
+      signals = await openVehicleSignals(widget.mode, route);
     } catch (e) {
       debugPrint('no vehicle signals: $e');
       return;
@@ -125,11 +131,14 @@ class _ClusterPageState extends State<ClusterPage> {
       await signals.close();
       return;
     }
-    if (route != null) _useRoute(route);
-    // Over KUKSA another app can set the route; until it does, the
-    // bundled one stays.
-    _routeSignal = openRouteSignal();
-    _routeSub = _routeSignal?.routes.listen(_onRouteSignal);
+    // Free drive shows no route; the simulation still drives round it.
+    if (widget.mode.showsRoute) {
+      if (route != null) _useRoute(route);
+      // Over KUKSA another app can set the route; until it does, the
+      // bundled one stays.
+      _routeSignal = openRouteSignal();
+      _routeSub = _routeSignal?.routes.listen(_onRouteSignal);
+    }
     _signals = signals;
     _sub = signals.states.listen(_onState);
   }
@@ -149,7 +158,9 @@ class _ClusterPageState extends State<ClusterPage> {
   void _useRoute(DriveRoute? route) {
     _routeView?.update(null); // takes the old route off the map
     _guide = route == null ? null : RouteGuide(route);
-    _routeView = route == null ? null : RouteView(_controller, route);
+    _routeView = route == null
+        ? null
+        : RouteView(_controller, route, stops: widget.mode.busStops);
     _progress.value = null;
     _camera.turnAhead = false;
   }
@@ -351,7 +362,11 @@ class _ClusterPageState extends State<ClusterPage> {
           right: 0,
           top: 92,
           child: Center(
-            child: GuidancePanel(progress: _progress, stop: _stopStatus),
+            child: GuidancePanel(
+              progress: _progress,
+              stop: _stopStatus,
+              showStops: widget.mode.busStops,
+            ),
           ),
         ),
         Positioned(

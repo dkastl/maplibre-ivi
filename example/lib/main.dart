@@ -1,7 +1,9 @@
 // Demo app for maplibre_ivi: a full-screen map of Tokyo Station in 3D, with
-// buttons to tilt the map and jump between places. With the Dart argument
-// --cluster (or MAPLIBRE_IVI_DEMO=cluster) it shows an instrument cluster
-// instead (cluster.dart).
+// buttons to tilt the map and jump between places. MAPLIBRE_IVI_DEMO picks
+// an instrument cluster instead (cluster.dart), in one of the demo modes:
+// drive (free drive), route (a car on a route) or shuttle (an electric
+// shuttle bus with its stops; also "cluster" or the Dart argument
+// --cluster). Without it, or with "map", the map demo.
 //
 // Copyright (c) 2026, the maplibre-ivi contributors. BSD-2-Clause.
 
@@ -56,10 +58,16 @@ const List<(String, MapCamera)> _places = <(String, MapCamera)>[
 ];
 
 void main(List<String> args) {
-  final bool cluster =
-      args.contains('--cluster') ||
-      Platform.environment['MAPLIBRE_IVI_DEMO'] == 'cluster';
-  runApp(cluster ? const ClusterApp() : const DemoApp());
+  final String? name = Platform.environment['MAPLIBRE_IVI_DEMO'];
+  final DemoMode? mode =
+      (name == null ? null : DemoMode.parse(name)) ??
+      (args.contains('--cluster') ? DemoMode.shuttle : null);
+  if (name != null && name != 'map' && mode == null) {
+    stderr.writeln(
+      'unknown MAPLIBRE_IVI_DEMO "$name": map, drive, route or shuttle',
+    );
+  }
+  runApp(mode == null ? const DemoApp() : ClusterApp(mode: mode));
 }
 
 class DemoApp extends StatelessWidget {
@@ -125,7 +133,7 @@ class _MapPageState extends State<MapPage> {
     _opening = true;
     final VehicleSignals signals;
     try {
-      signals = await openVehicleSignals();
+      signals = await openVehicleSignals(DemoMode.freeDrive);
     } catch (e) {
       debugPrint('cannot start the drive: $e');
       return;

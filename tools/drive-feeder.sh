@@ -2,8 +2,9 @@
 # Feeds a simulated drive into a KUKSA.val databroker as VSS signals. Start
 # the demo with KUKSA_ADDRESS=127.0.0.1:55555 to follow it.
 #
-#   tools/drive-feeder.sh [--address host:port] [--rate hz] [--time-scale x]
-#                         [--hazard-at-stops] [--electric] [--force]
+#   tools/drive-feeder.sh [--mode drive|route|shuttle] [--electric|--combustion]
+#                         [--hazard-at-stops] [--address host:port] [--rate hz]
+#                         [--time-scale x] [--force]
 #
 # It refuses to start (exit 75) while something else already writes the
 # vehicle position, also while standing; the check takes 2.5 s (--force

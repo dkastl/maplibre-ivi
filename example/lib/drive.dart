@@ -36,17 +36,30 @@ KuksaRoute? openRouteSignal() {
 Future<DriveRoute> loadDriveRoute() async =>
     DriveRoute.fromGeoJson(await rootBundle.loadString(driveRouteAsset));
 
+/// The demo mode of this run: `MAPLIBRE_IVI_DEMO` (drive, route, shuttle;
+/// "cluster" is the shuttle), or [fallback].
+DemoMode demoMode(DemoMode fallback) {
+  final String? name = Platform.environment['MAPLIBRE_IVI_DEMO'];
+  return (name == null ? null : DemoMode.parse(name)) ?? fallback;
+}
+
 /// The vehicle signal source for this run; see the file comment. The
-/// built-in drive drives [route], loaded if not given.
-Future<VehicleSignals> openVehicleSignals([DriveRoute? route]) async {
+/// built-in drive drives [route], loaded if not given, as [mode]'s vehicle;
+/// `MAPLIBRE_IVI_ELECTRIC` (1 or 0) and `MAPLIBRE_IVI_HAZARD_AT_STOPS=1`
+/// change it.
+Future<VehicleSignals> openVehicleSignals(
+  DemoMode mode, [
+  DriveRoute? route,
+]) async {
   final String? address = Platform.environment['KUKSA_ADDRESS'];
   if (address != null && address.isNotEmpty) {
     return KuksaVehicleSignals(address);
   }
-  return RouteDrive(
+  final String? electric = Platform.environment['MAPLIBRE_IVI_ELECTRIC'];
+  return mode.drive(
     route ?? await loadDriveRoute(),
+    electric: electric == null ? null : electric == '1',
     hazardAtStops: Platform.environment['MAPLIBRE_IVI_HAZARD_AT_STOPS'] == '1',
-    electric: Platform.environment['MAPLIBRE_IVI_ELECTRIC'] == '1',
   );
 }
 
