@@ -168,6 +168,7 @@ class _ClusterPageState extends State<ClusterPage> {
               initialCamera: _clusterCamera,
               controller: _controller,
               onUserGesture: _camera.pause,
+              detailByDistance: true,
             ),
           ),
         const Positioned.fill(child: IgnorePointer(child: _SideShade())),

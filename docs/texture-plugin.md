@@ -89,6 +89,7 @@ Switches for testing:
 | `MAPLIBRE_IVI_DEBUG=1` | Logs texture hand-off and map events to stderr (first 200 lines). |
 | `MAPLIBRE_IVI_STYLE=<url>` | Uses another style. |
 | `MAPLIBRE_IVI_TILE_BORDERS=1` | Draws tile borders. |
+| `MAPLIBRE_IVI_STATS=1` | Logs frames a second and render times every 5 s. |
 | `MAPLIBRE_IVI_SELFTEST=1` | The example opens and closes the side panel, then removes and adds the map, on a timer. |
 
 ![The example on ivi-homescreen, rendered on the CPU](images/texture-plugin-tokyo.png)
