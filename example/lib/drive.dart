@@ -36,13 +36,6 @@ KuksaRoute? openRouteSignal() {
 Future<DriveRoute> loadDriveRoute() async =>
     DriveRoute.fromGeoJson(await rootBundle.loadString(driveRouteAsset));
 
-/// The demo mode of this run: `MAPLIBRE_IVI_DEMO` (drive, route, shuttle;
-/// "cluster" is the shuttle), or [fallback].
-DemoMode demoMode(DemoMode fallback) {
-  final String? name = Platform.environment['MAPLIBRE_IVI_DEMO'];
-  return (name == null ? null : DemoMode.parse(name)) ?? fallback;
-}
-
 /// The vehicle signal source for this run; see the file comment. The
 /// built-in drive drives [route], loaded if not given, as [mode]'s vehicle;
 /// `MAPLIBRE_IVI_ELECTRIC` (1 or 0) and `MAPLIBRE_IVI_HAZARD_AT_STOPS=1`

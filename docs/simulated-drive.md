@@ -397,13 +397,15 @@ mode is a preset of the vehicle and of what the cluster shows of the route:
 
 | Mode | Vehicle | Route and next turn | Stops and the stop sequence |
 | --- | --- | --- | --- |
-| `map` (or unset) | the map demo: places and the car button | – | – |
+| `map` (or unset) | the map demo: places and the car button (not a cluster mode; the feeder has none) | – | – |
 | `drive` | a car, combustion | no | no, it passes them |
 | `route` | a car, combustion | yes | no, it passes them |
 | `shuttle` | an electric bus | yes | yes ([at a stop](#at-a-stop)) |
 
 `cluster`, the earlier name, and the Dart argument `--cluster` are the
-shuttle bus. `MAPLIBRE_IVI_ELECTRIC=1` or `0` changes the vehicle of any mode
+shuttle bus. The Dart argument `--mode=drive` (or `route`, `shuttle`, `map`)
+picks the mode for one view, in a view's `[view.args] dart`, and wins over
+`MAPLIBRE_IVI_DEMO`, which all views of the process share. `MAPLIBRE_IVI_ELECTRIC=1` or `0` changes the vehicle of any mode
 (an electric car on a route, a combustion bus), and
 `MAPLIBRE_IVI_HAZARD_AT_STOPS=1` turns on the bus's hazard lights at stops.
 

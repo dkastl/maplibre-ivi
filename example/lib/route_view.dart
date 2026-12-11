@@ -441,12 +441,13 @@ class GuidancePanel extends StatelessWidget {
         return Row(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            if (p.nextTurn != null && p.toTurn! <= turnWithin) ...<Widget>[
+            if (p.nextTurn != null && p.toTurn! <= turnWithin)
               _turnChip(p.nextTurn!, p.toTurn!),
-              const SizedBox(width: 16),
-            ],
-            if (showStops && p.nextStop != null)
+            if (showStops && p.nextStop != null) ...<Widget>[
+              if (p.nextTurn != null && p.toTurn! <= turnWithin)
+                const SizedBox(width: 16),
               _stopChip(p, stop?.value ?? const StopStatus()),
+            ],
           ],
         );
       },

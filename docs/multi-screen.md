@@ -16,10 +16,12 @@ the middle, range, time and outside temperature. It is laid out for
 panel's edges disappear into the dashboard on an LCD, which is why many
 clusters look round although the panel is a rectangle.
 
-Start it with the Dart argument `--cluster` (in a view's `[view.args] dart`) or
-the environment variable `MAPLIBRE_IVI_DEMO`, which also picks the demo mode
-(`drive`, `route` or `shuttle`; see
-[demo modes](simulated-drive.md#demo-modes)):
+Start it with a Dart argument in the cluster view's `[view.args] dart`:
+`--mode=drive`, `--mode=route` or `--mode=shuttle` (the demo mode; see
+[demo modes](simulated-drive.md#demo-modes)), or `--cluster` for the
+shuttle. The environment variable `MAPLIBRE_IVI_DEMO` does the same for a
+single view; it applies to every view of the process, so with several
+displays use the argument:
 
 ```bash
 MAPLIBRE_IVI_DEMO=shuttle WIDTH=1920 HEIGHT=720 tools/run-example.sh
