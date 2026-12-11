@@ -121,12 +121,13 @@ class DriverCamera {
       final double gap = now - previous;
       if (gap > 2000) {
         // After a pause (standing, a lost connection): move the last point
-        // to one gap ago, so playback glides from it to the new one
-        // instead of jumping most of the way at once.
+        // to where playback holds it now, so playback glides from it to the
+        // new one over the delay instead of jumping most of the way at once
+        // (or stepping back).
         final double before = _track.length > 1
             ? _track[_track.length - 2].$1
             : double.negativeInfinity;
-        previous = math.max(now - _gapMs, before + 1);
+        previous = math.max(now - _delayMs, before + 1);
         _track.last = (previous, _track.last.$2);
       } else {
         _gapMs = _gapMs * 0.9 + gap.clamp(30, 1500) * 0.1;

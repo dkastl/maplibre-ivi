@@ -5,6 +5,7 @@
 
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:clock/clock.dart';
 import 'package:fixnum/fixnum.dart';
@@ -84,12 +85,14 @@ class KuksaVehicleSignals implements VehicleSignals {
   bool _hasPosition = false;
   Timer? _emit;
   String? _lastError;
-  // A latitude or longitude waiting for its other half, with its time in
-  // microseconds (the datapoint's timestamp, else the arrival time).
-  (double, int)? _pendingLat, _pendingLon;
+  // A latitude or longitude waiting for its other half.
+  _Half? _pendingLat, _pendingLon;
   // When the last latitude and longitude arrived, in microseconds; null
   // before the first.
   int? _latArrived, _lonArrived;
+  // Smoothed time between latitudes, in microseconds.
+  double _periodUs = 100000;
+  Timer? _lone;
   final Stopwatch _clock = clock.stopwatch()..start(); // fakeable in tests
 
   @override
@@ -143,7 +146,7 @@ class KuksaVehicleSignals implements VehicleSignals {
   void _onResponse(SubscribeResponse r) {
     VehicleState s = _state;
     final int arrived = _clock.elapsedMicroseconds;
-    (double, int)? newLat, newLon;
+    _Half? newLat, newLon;
     r.entries.forEach((String path, Datapoint dp) {
       if (!dp.hasValue()) return;
       final Value v = dp.value;
@@ -154,9 +157,9 @@ class KuksaVehicleSignals implements VehicleSignals {
           : null;
       switch (path) {
         case VssPath.latitude when d != null:
-          newLat = (d, _stamp(dp) ?? arrived);
+          newLat = (value: d, stamp: _stamp(dp), arrived: arrived);
         case VssPath.longitude when d != null:
-          newLon = (d, _stamp(dp) ?? arrived);
+          newLon = (value: d, stamp: _stamp(dp), arrived: arrived);
         case VssPath.heading when d != null:
           s = s.copyWith(heading: d);
         case VssPath.speed when d != null:
@@ -180,35 +183,43 @@ class KuksaVehicleSignals implements VehicleSignals {
     // A feeder publishes the signals one by one, and messages can go
     // missing. Never report a new latitude with the old longitude (the car
     // would sit up to a metre beside the road): the position changes only
-    // when a latitude and a longitude less than 50 ms apart are in. A lone
-    // one is replaced by the next (its other half was lost). Then report
-    // at once; KuksaPublisher sends the position last, so the rest of that
-    // update is in by then.
+    // as a pair, then at once (KuksaPublisher sends the position last, so
+    // the rest of the update is in by then). A pair is both in one message
+    // (as in the first one after subscribing), or two halves close in time.
+    // A lone half, whose other half was lost, is replaced by the next one.
     bool complete = false;
-    final (double, int)? lat = newLat, lon = newLon;
+    final _Half? lat = newLat, lon = newLon;
     if (lat != null) {
+      final int? last = _latArrived;
+      if (last != null && arrived - last < 2000000) {
+        _periodUs = _periodUs * 0.8 + (arrived - last) * 0.2;
+      }
       _latArrived = arrived;
-      _pendingLat = lat;
     }
-    if (lon != null) {
-      _lonArrived = arrived;
-      _pendingLon = lon;
-    }
-    final (double, int)? pLat = _pendingLat, pLon = _pendingLon;
-    if (pLat != null && pLon != null && (pLat.$2 - pLon.$2).abs() <= 50000) {
-      s = s.copyWith(latitude: pLat.$1, longitude: pLon.$1);
+    if (lon != null) _lonArrived = arrived;
+    if (lat != null && lon != null) {
+      s = s.copyWith(latitude: lat.value, longitude: lon.value);
       _pendingLat = _pendingLon = null;
       complete = true;
-    } else if (pLat != null && _quietFor(_lonArrived, arrived)) {
-      // No longitude for a second while latitudes come: this feeder sends
-      // only what changed (driving due north), so the longitude stayed.
-      s = s.copyWith(latitude: pLat.$1);
-      _pendingLat = null;
-      complete = true;
-    } else if (pLon != null && _quietFor(_latArrived, arrived)) {
-      s = s.copyWith(longitude: pLon.$1);
-      _pendingLon = null;
-      complete = true;
+    } else {
+      if (lat != null) _pendingLat = lat;
+      if (lon != null) _pendingLon = lon;
+      final _Half? pLat = _pendingLat, pLon = _pendingLon;
+      if (pLat != null && pLon != null) {
+        if (_close(pLat, pLon)) {
+          s = s.copyWith(latitude: pLat.value, longitude: pLon.value);
+          _pendingLat = _pendingLon = null;
+          complete = true;
+        } else if (pLat.arrived < pLon.arrived) {
+          _pendingLat = null; // its longitude was lost
+        } else {
+          _pendingLon = null;
+        }
+      }
+      // A half still alone: see shortly whether it stays alone.
+      if (_pendingLat != null || _pendingLon != null) {
+        _lone ??= Timer(const Duration(milliseconds: 60), _onLone);
+      }
     }
     _state = s;
     _lastError = null;
@@ -231,9 +242,45 @@ class KuksaVehicleSignals implements VehicleSignals {
     });
   }
 
-  /// Whether the other half has come before, but not for a second.
-  static bool _quietFor(int? last, int now) =>
-      last != null && now - last > 1000000;
+  /// Whether two halves belong to one update: their timestamps, or without
+  /// both timestamps their arrival times, closer than 40 % of the time
+  /// between updates (and at most 50 ms). KUKSA Databroker stamps each value
+  /// when it arrives, so a feeder over a slow link (more than about 40 ms
+  /// per publish at 10 Hz) pairs nothing.
+  bool _close(_Half a, _Half b) {
+    final double window = math.min(50000, 0.4 * _periodUs);
+    final int? sa = a.stamp, sb = b.stamp;
+    final int gap = sa != null && sb != null
+        ? (sa - sb).abs()
+        : (a.arrived - b.arrived).abs();
+    return gap < window;
+  }
+
+  /// A half has waited 60 ms without its other half. If the other has not
+  /// come for a second while this one keeps coming, the feeder sends only
+  /// what changed (driving due north, only the latitude): the other stayed,
+  /// so take this one alone. Never before a complete position is known.
+  void _onLone() {
+    _lone = null;
+    final int now = _clock.elapsedMicroseconds;
+    bool quiet(int? last) => last == null || now - last > 1000000;
+    final bool known = _state.latitude != 0 || _state.longitude != 0;
+    final _Half? pLat = _pendingLat, pLon = _pendingLon;
+    VehicleState s = _state;
+    if (known && pLat != null && quiet(_lonArrived)) {
+      s = s.copyWith(latitude: pLat.value);
+      _pendingLat = null;
+    } else if (known && pLon != null && quiet(_latArrived)) {
+      s = s.copyWith(longitude: pLon.value);
+      _pendingLon = null;
+    } else {
+      return;
+    }
+    _state = s;
+    _emit?.cancel();
+    _emit = null;
+    if (!_controller.isClosed) _controller.add(_state);
+  }
 
   static int? _stamp(Datapoint dp) => dp.hasTimestamp()
       ? dp.timestamp.seconds.toInt() * 1000000 + dp.timestamp.nanos ~/ 1000
@@ -244,6 +291,7 @@ class KuksaVehicleSignals implements VehicleSignals {
     _closed = true;
     _retry?.cancel();
     _emit?.cancel();
+    _lone?.cancel();
     await _sub?.cancel();
     await _ch?.shutdown();
     await _controller.close();
@@ -309,3 +357,9 @@ class KuksaPublisher {
 
   Future<void> close() => _ch.shutdown();
 }
+
+/// A latitude or longitude: its value, its timestamp in microseconds since
+/// the epoch (none if the datapoint had none) and when it arrived, in
+/// microseconds of the reader's clock. Timestamps and arrival times are
+/// never compared with each other.
+typedef _Half = ({double value, int? stamp, int arrived});

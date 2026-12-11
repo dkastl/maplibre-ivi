@@ -130,6 +130,68 @@ void main() {
     expect(seen.last, (35.2, 139.2));
   });
 
+  test('a slow feeder, below 1 Hz', () {
+    final List<(double, double)> seen = _feed(<(SubscribeResponse, int)>[
+      _lat(35.0, 1000),
+      _lon(139.0, 1001, waitMs: 2000),
+      _lat(35.1, 3000),
+      _lon(139.1, 3001, waitMs: 2000),
+      _lat(35.2, 5000),
+      _lon(139.2, 5001, waitMs: 100),
+    ]);
+    expect(seen, everyElement(isIn(pairs)));
+    expect(seen, containsAllInOrder(pairs));
+  });
+
+  test('both in one message, timestamps far apart', () {
+    // The first message after subscribing holds the stored values; a
+    // feeder that sends only changes set the longitude long ago.
+    final List<(double, double)> seen = _feed(<(SubscribeResponse, int)>[
+      (
+        SubscribeResponse(
+          entries: <MapEntry<String, Datapoint>>[
+            _lat(35.0, 90000).$1.entries.entries.first,
+            _lon(139.0, 1000).$1.entries.entries.first,
+          ],
+        ),
+        100,
+      ),
+      for (int i = 1; i <= 15; i++)
+        _lat(35.0 + i / 100, 90000 + i * 100, waitMs: 100),
+    ]);
+    expect(seen.first, (35.0, 139.0));
+    expect(seen.last, (35.15, 139.0));
+    expect(seen.where(((double, double) p) => p.$2 != 139.0), isEmpty);
+  });
+
+  test('a lost latitude at 30 Hz', () {
+    final List<(double, double)> seen = _feed(<(SubscribeResponse, int)>[
+      for (int i = 0; i < 10; i++) ...<(SubscribeResponse, int)>[
+        _lat(35.0 + i / 100, 1000 + i * 33),
+        _lon(139.0 + i / 100, 1001 + i * 33, waitMs: 32),
+      ],
+      _lon(139.1, 1331, waitMs: 32), // its latitude never comes
+      _lat(35.11, 1364),
+      _lon(139.11, 1365, waitMs: 32),
+    ]);
+    expect(seen, isNot(contains((35.11, 139.1))));
+    for (final (double lat, double lon) in seen) {
+      expect((lon - 139 - (lat - 35)).abs(), lessThan(1e-9));
+    }
+    expect(seen.last, (35.11, 139.11));
+  });
+
+  test('a timestamp on one half only', () {
+    final List<(double, double)> seen = _feed(<(SubscribeResponse, int)>[
+      _lat(35.0, 1000),
+      _lon(139.0, null, waitMs: 100),
+      _lat(35.1, 1100),
+      _lon(139.1, null, waitMs: 100),
+    ]);
+    expect(seen, everyElement(isIn(pairs)));
+    expect(seen.last, (35.1, 139.1));
+  });
+
   test('a feeder that sends only what changed', () {
     // Driving due north: the longitude never changes after the first.
     final List<(double, double)> seen = _feed(<(SubscribeResponse, int)>[
