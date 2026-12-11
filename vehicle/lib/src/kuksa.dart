@@ -75,6 +75,9 @@ class KuksaVehicleSignals implements VehicleSignals {
   bool _hasPosition = false;
   Timer? _emit;
   String? _lastError;
+  // Timestamps of the last latitude and longitude, and of the last position
+  // reported, in microseconds.
+  int? _latStamp, _lonStamp, _sentStamp;
 
   @override
   Stream<VehicleState> get states {
@@ -121,6 +124,11 @@ class KuksaVehicleSignals implements VehicleSignals {
     r.entries.forEach((String path, Datapoint dp) {
       if (!dp.hasValue()) return;
       final Value v = dp.value;
+      final int? stamp = dp.hasTimestamp()
+          ? dp.timestamp.seconds.toInt() * 1000000 + dp.timestamp.nanos ~/ 1000
+          : null;
+      if (path == VssPath.latitude) _latStamp = stamp;
+      if (path == VssPath.longitude) _lonStamp = stamp;
       final double? d = v.hasDouble_18()
           ? v.double_18
           : v.hasFloat()
@@ -143,21 +151,38 @@ class KuksaVehicleSignals implements VehicleSignals {
           s = s.copyWith(indicatorLeft: v.bool_12);
         case VssPath.indicatorRight when v.hasBool_12():
           s = s.copyWith(indicatorRight: v.bool_12);
+        case VssPath.traveledDistance when v.hasUint32():
+          s = s.copyWith(traveledDistance: v.uint32 / 1000);
+        case VssPath.range when v.hasUint32():
+          s = s.copyWith(range: v.uint32 / 1000);
+        case VssPath.airTemperature when d != null:
+          s = s.copyWith(airTemperature: d);
       }
     });
     _state = s;
     _lastError = null;
     // Report nothing until there is a position: (0, 0) is in the ocean.
     if (_state.latitude != 0 || _state.longitude != 0) _hasPosition = true;
-    // A feeder publishes the signals one by one: wait a moment so they
-    // arrive together, rather than reporting a new latitude with the old
-    // longitude.
-    if (_hasPosition && _emit == null) {
-      _emit = Timer(const Duration(milliseconds: 15), () {
-        _emit = null;
-        if (!_controller.isClosed) _controller.add(_state);
-      });
+    if (!_hasPosition) return;
+    // A feeder publishes the signals one by one. Never report a new latitude
+    // with the old longitude: report as soon as both carry the same new
+    // timestamp, the feeder's mark of one update. KuksaPublisher sends the
+    // position last, so the rest of that update is in by then.
+    if (_latStamp != null &&
+        _latStamp == _lonStamp &&
+        _latStamp != _sentStamp) {
+      _sentStamp = _latStamp;
+      _emit?.cancel();
+      _emit = null;
+      if (!_controller.isClosed) _controller.add(_state);
+      return;
     }
+    // Other changes (speed while standing, a position without timestamps):
+    // report shortly, once the rest of the update has had time to arrive.
+    _emit ??= Timer(const Duration(milliseconds: 40), () {
+      _emit = null;
+      if (!_controller.isClosed) _controller.add(_state);
+    });
   }
 
   @override
@@ -196,16 +221,32 @@ class KuksaPublisher {
       (VssPath.gear, Value(int32: s.gear)),
       (VssPath.indicatorLeft, Value(bool_12: s.indicatorLeft)),
       (VssPath.indicatorRight, Value(bool_12: s.indicatorRight)),
-    ];
-    await Future.wait(<Future<PublishValueResponse>>[
-      for (final (String path, Value v) in values)
-        _client.publishValue(
-          PublishValueRequest(
-            signalId: SignalID(path: path),
-            dataPoint: dp(v),
-          ),
+      if (s.traveledDistance != null)
+        (
+          VssPath.traveledDistance,
+          Value(uint32: (s.traveledDistance! * 1000).round()),
         ),
-    ]);
+      if (s.range != null)
+        (VssPath.range, Value(uint32: (s.range! * 1000).round())),
+      if (s.airTemperature != null)
+        (VssPath.airTemperature, Value(float: s.airTemperature)),
+    ];
+    Future<void> send(Iterable<(String, Value)> batch) =>
+        Future.wait(<Future<PublishValueResponse>>[
+          for (final (String path, Value v) in batch)
+            _client.publishValue(
+              PublishValueRequest(
+                signalId: SignalID(path: path),
+                dataPoint: dp(v),
+              ),
+            ),
+        ]);
+    // The position last: a subscriber that reports once latitude and
+    // longitude of an update are in then has the rest of it too.
+    bool isPosition((String, Value) e) =>
+        e.$1 == VssPath.latitude || e.$1 == VssPath.longitude;
+    await send(values.where((e) => !isPosition(e)));
+    await send(values.where(isPosition));
   }
 
   Future<void> close() => _ch.shutdown();

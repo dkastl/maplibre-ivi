@@ -10,6 +10,11 @@ abstract final class VssPath {
       'Vehicle.Powertrain.CombustionEngine.Speed'; // rpm, float
   static const String gear =
       'Vehicle.Powertrain.Transmission.CurrentGear'; // int8
+  static const String traveledDistance =
+      'Vehicle.TraveledDistance'; // m, uint32
+  static const String range = 'Vehicle.Powertrain.Range'; // m, uint32
+  static const String airTemperature =
+      'Vehicle.Exterior.AirTemperature'; // °C, float
   static const String indicatorLeft =
       'Vehicle.Body.Lights.DirectionIndicator.Left.IsSignaling'; // boolean
   static const String indicatorRight =
@@ -24,6 +29,9 @@ abstract final class VssPath {
     gear,
     indicatorLeft,
     indicatorRight,
+    traveledDistance,
+    range,
+    airTemperature,
   ];
 }
 
@@ -38,6 +46,9 @@ class VehicleState {
     required this.gear,
     this.indicatorLeft = false,
     this.indicatorRight = false,
+    this.traveledDistance,
+    this.range,
+    this.airTemperature,
   });
 
   final double latitude;
@@ -60,6 +71,15 @@ class VehicleState {
   final bool indicatorLeft;
   final bool indicatorRight;
 
+  /// Odometer, km. Null when the source doesn't report it.
+  final double? traveledDistance;
+
+  /// Remaining range, km.
+  final double? range;
+
+  /// Outside temperature, °C.
+  final double? airTemperature;
+
   VehicleState copyWith({
     double? latitude,
     double? longitude,
@@ -69,6 +89,9 @@ class VehicleState {
     int? gear,
     bool? indicatorLeft,
     bool? indicatorRight,
+    double? traveledDistance,
+    double? range,
+    double? airTemperature,
   }) {
     return VehicleState(
       latitude: latitude ?? this.latitude,
@@ -79,6 +102,9 @@ class VehicleState {
       gear: gear ?? this.gear,
       indicatorLeft: indicatorLeft ?? this.indicatorLeft,
       indicatorRight: indicatorRight ?? this.indicatorRight,
+      traveledDistance: traveledDistance ?? this.traveledDistance,
+      range: range ?? this.range,
+      airTemperature: airTemperature ?? this.airTemperature,
     );
   }
 

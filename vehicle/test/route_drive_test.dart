@@ -6,53 +6,86 @@ import 'dart:math' as math;
 import 'package:maplibre_ivi_vehicle/maplibre_ivi_vehicle.dart';
 import 'package:test/test.dart';
 
+const double _dt = 0.05;
+
+/// Drives one lap (to the stop at its end) and returns every state.
+List<VehicleState> _lap(RouteDrive drive, double lengthKm) {
+  final List<VehicleState> states = <VehicleState>[];
+  double? start;
+  for (int i = 0; i < 20 * 60 * 30; i++) {
+    final VehicleState s = drive.advance(_dt);
+    states.add(s);
+    start ??= s.traveledDistance;
+    if (s.traveledDistance! - start! > lengthKm - 0.002 && s.speed == 0) {
+      break;
+    }
+  }
+  return states;
+}
+
 void main() {
   final DriveRoute route = DriveRoute.fromGeoJson(
     File(
       '../example/assets/routes/imperial-palace-loop.geojson',
     ).readAsStringSync(),
   );
+  const double lengthKm = 6.567;
 
-  test('a lap keeps to the braking and acceleration limits and ends '
-      'stopped', () {
-    final RouteDrive drive = RouteDrive(route);
-    const double dt = 0.05;
-    double last = 0;
+  test('a lap keeps to the braking and acceleration limits', () {
+    final List<VehicleState> lap = _lap(RouteDrive(route), lengthKm);
     double worst = 0; // m/s², without the very last step to standstill
-    double lastBeforeStop = 0;
-    double distance = 0;
-    bool moved = false;
-    int stops = 0;
-    for (int i = 0; i < 20 * 60 * 20 && stops == 0; i++) {
-      final VehicleState s = drive.advance(dt);
-      if (s.speed > 0) {
-        worst = math.max(worst, (s.speed - last).abs() / 3.6 / dt);
+    double worstBeforeStop = 0; // km/h just before a stop
+    for (int i = 1; i < lap.length; i++) {
+      final double last = lap[i - 1].speed, now = lap[i].speed;
+      if (now > 0) {
+        worst = math.max(worst, (now - last).abs() / 3.6 / _dt);
       } else if (last > 0) {
-        lastBeforeStop = last;
+        worstBeforeStop = math.max(worstBeforeStop, last);
       }
-      distance += s.speed / 3.6 * dt;
-      if (s.speed > 5) moved = true;
-      if (moved && s.speed == 0 && last > 0) stops++;
-      last = s.speed;
     }
-    expect(stops, 1, reason: 'the car stops at the end of the lap');
-    expect(distance, closeTo(6567, 30), reason: 'one lap of the route');
+    final double km = lap.last.traveledDistance! - lap.first.traveledDistance!;
+    expect(km, closeTo(lengthKm, 0.03), reason: 'one lap of the route');
     expect(worst, lessThanOrEqualTo(1.6 + 1e-9)); // the braking limit
-    expect(lastBeforeStop, lessThan(5), reason: 'km/h just before stopping');
+    expect(worstBeforeStop, lessThan(5));
+  });
+
+  test('speed and engine speed vary; some lights are red', () {
+    final List<VehicleState> lap = _lap(RouteDrive(route), lengthKm);
+    final List<double> moving = <double>[
+      for (final VehicleState s in lap)
+        if (s.speed > 20) s.speed,
+    ];
+    final double mean = moving.reduce((a, b) => a + b) / moving.length;
+    final double sd = math.sqrt(
+      moving.map((v) => (v - mean) * (v - mean)).reduce((a, b) => a + b) /
+          moving.length,
+    );
+    int stops = 0;
+    for (int i = 1; i < lap.length; i++) {
+      if (lap[i].speed == 0 && lap[i - 1].speed > 0) stops++;
+    }
+    final Set<int> rpms = <int>{
+      for (final VehicleState s in lap) (s.engineSpeed / 100).round(),
+    };
+    // ignore: avoid_print
+    print(
+      'mean ${mean.toStringAsFixed(1)} km/h, sd ${sd.toStringAsFixed(1)}, '
+      'stops $stops, rpm bands ${rpms.length}',
+    );
+    expect(sd, greaterThan(5), reason: 'not a constant cruise');
+    expect(stops, greaterThan(1), reason: 'red lights and the lap end');
+    expect(rpms.length, greaterThan(15));
   });
 
   test('the heading changes smoothly on the straights', () {
-    final RouteDrive drive = RouteDrive(route);
-    double? last;
+    final List<VehicleState> lap = _lap(RouteDrive(route), lengthKm);
     double worst = 0; // degrees per metre while above 30 km/h
-    for (int i = 0; i < 20 * 60 * 20; i++) {
-      final VehicleState s = drive.advance(0.05);
-      if (last != null && s.speed > 30) {
-        double d = (s.heading - last).abs() % 360;
-        if (d > 180) d = 360 - d;
-        worst = math.max(worst, d / (s.speed / 3.6 * 0.05));
-      }
-      last = s.heading;
+    for (int i = 1; i < lap.length; i++) {
+      final VehicleState s = lap[i];
+      if (s.speed <= 30) continue;
+      double d = (s.heading - lap[i - 1].heading).abs() % 360;
+      if (d > 180) d = 360 - d;
+      worst = math.max(worst, d / (s.speed / 3.6 * _dt));
     }
     // A bend at 1.8 m/s² and 30 km/h turns ~1.6 °/m; anything far above
     // would be a jerk of the map.
@@ -60,19 +93,15 @@ void main() {
   });
 
   test('the turn signals blink for the turns of the loop', () {
-    final RouteDrive drive = RouteDrive(route);
+    final List<VehicleState> lap = _lap(RouteDrive(route), lengthKm);
     int left = 0, right = 0;
-    bool wasLeft = false, wasRight = false;
-    bool moved = false;
-    for (int i = 0; i < 20 * 60 * 20; i++) {
-      final VehicleState s = drive.advance(0.05);
-      if (s.speed > 5) moved = true;
-      if (moved && s.speed == 0) break; // one lap
+    for (int i = 0; i < lap.length; i++) {
+      final VehicleState s = lap[i];
+      final VehicleState? p = i > 0 ? lap[i - 1] : null;
       expect(s.indicatorLeft && s.indicatorRight, isFalse);
-      if (s.indicatorLeft && !wasLeft) left++;
-      if (s.indicatorRight && !wasRight) right++;
-      wasLeft = s.indicatorLeft;
-      wasRight = s.indicatorRight;
+      // The signal stays on at a red light, so each turn counts once.
+      if (s.indicatorLeft && !(p?.indicatorLeft ?? false)) left++;
+      if (s.indicatorRight && !(p?.indicatorRight ?? false)) right++;
     }
     // ignore: avoid_print
     print('left turns signalled: $left, right: $right');

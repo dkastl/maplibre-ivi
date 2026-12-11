@@ -1,9 +1,8 @@
-// Instrument cluster demo: two round gauges with the map between them, laid
-// out for a wide 1920x720 cluster panel (scaled to fit other sizes, which
-// also scales the map image). Black background, so on an LCD the edges of
-// the panel disappear into the dashboard.
+// Instrument cluster demo: the map fills a wide 1920x720 cluster panel
+// (scaled to fit other sizes, which also scales the map image), with two
+// round gauges on darkened sides and a bar of trip data on top.
 //
-// Speed, engine speed and position come from the vehicle signals (drive.dart):
+// Everything shown comes from the vehicle signals (drive.dart):
 // a KUKSA.val databroker, or a simulated drive inside the app.
 //
 // Copyright (c) 2026, the maplibre-ivi contributors. BSD-2-Clause.
@@ -37,7 +36,6 @@ const Color _background = Color(0xFF000000);
 const Color _scale = Color(0xFFE8E8E8);
 const Color _dim = Color(0xFF8A8F98);
 const Color _accent = Color(0xFFE53935);
-const Color _route = Color(0xFF2E9BFF);
 
 class ClusterApp extends StatelessWidget {
   const ClusterApp({super.key});
@@ -65,17 +63,22 @@ class ClusterPage extends StatefulWidget {
 
 class _ClusterPageState extends State<ClusterPage> {
   final MapLibreMapController _controller = MapLibreMapController();
+  late final DriverCamera _camera = DriverCamera(_controller);
   VehicleSignals? _signals;
   StreamSubscription<VehicleState>? _sub;
-  late final CameraFollower _camera = CameraFollower(_controller);
-  final ValueNotifier<bool> _left = ValueNotifier<bool>(false);
-  final ValueNotifier<bool> _right = ValueNotifier<bool>(false);
   String? _style; // the driving version of the cluster style, once loaded
 
-  // Notifiers instead of setState: only the gauges repaint, the map and the
-  // rest of the tree are not rebuilt.
+  // Notifiers instead of setState: only what changed repaints, the map and
+  // the rest of the tree are not rebuilt. Rounded values notify only when
+  // the shown text changes.
   final ValueNotifier<double> _speed = ValueNotifier<double>(0); // km/h
   final ValueNotifier<double> _rpm = ValueNotifier<double>(800);
+  final ValueNotifier<bool> _left = ValueNotifier<bool>(false);
+  final ValueNotifier<bool> _right = ValueNotifier<bool>(false);
+  final ValueNotifier<int?> _range = ValueNotifier<int?>(null); // km
+  final ValueNotifier<double?> _trip = ValueNotifier<double?>(null); // km
+  final ValueNotifier<int?> _temperature = ValueNotifier<int?>(null); // °C
+  double? _odometerAtStart;
 
   @override
   void initState() {
@@ -83,17 +86,14 @@ class _ClusterPageState extends State<ClusterPage> {
     drivingStyle(_clusterStyle).then((String url) {
       if (mounted) setState(() => _style = url);
     });
-    openVehicleSignals().then(
-      (VehicleSignals signals) {
-        if (!mounted) {
-          signals.close();
-          return;
-        }
-        _signals = signals;
-        _sub = signals.states.listen(_onState);
-      },
-      onError: (Object e) => debugPrint('no vehicle signals: $e'),
-    );
+    openVehicleSignals().then((VehicleSignals signals) {
+      if (!mounted) {
+        signals.close();
+        return;
+      }
+      _signals = signals;
+      _sub = signals.states.listen(_onState);
+    }, onError: (Object e) => debugPrint('no vehicle signals: $e'));
   }
 
   void _onState(VehicleState s) {
@@ -101,6 +101,18 @@ class _ClusterPageState extends State<ClusterPage> {
     _rpm.value = s.engineSpeed;
     _left.value = s.indicatorLeft;
     _right.value = s.indicatorRight;
+    if (s.range != null) _range.value = s.range!.round();
+    if (s.traveledDistance != null) {
+      // Start the trip at the first value, and again if the odometer goes
+      // back (a feeder restarted, or a stale value from before).
+      if (_odometerAtStart == null || s.traveledDistance! < _odometerAtStart!) {
+        _odometerAtStart = s.traveledDistance;
+      }
+      _trip.value =
+          ((s.traveledDistance! - _odometerAtStart!) * 10).floor() / 10;
+    }
+    if (s.airTemperature != null)
+      _temperature.value = s.airTemperature!.round();
     _camera.update(s);
   }
 
@@ -108,10 +120,18 @@ class _ClusterPageState extends State<ClusterPage> {
   void dispose() {
     _sub?.cancel();
     _signals?.close();
-    _speed.dispose();
-    _rpm.dispose();
-    _left.dispose();
-    _right.dispose();
+    _camera.dispose();
+    for (final ChangeNotifier n in <ChangeNotifier>[
+      _speed,
+      _rpm,
+      _left,
+      _right,
+      _range,
+      _trip,
+      _temperature,
+    ]) {
+      n.dispose();
+    }
     super.dispose();
   }
 
@@ -122,11 +142,7 @@ class _ClusterPageState extends State<ClusterPage> {
         builder: (BuildContext context, BoxConstraints c) {
           // Laid out for 1920x720 and scaled to whatever the panel is.
           return FittedBox(
-            child: SizedBox(
-              width: 1920,
-              height: 720,
-              child: _cluster(),
-            ),
+            child: SizedBox(width: 1920, height: 720, child: _cluster()),
           );
         },
       ),
@@ -134,100 +150,130 @@ class _ClusterPageState extends State<ClusterPage> {
   }
 
   Widget _cluster() {
+    const double gauge = 440;
     return Stack(
       children: <Widget>[
-        // Map between the gauges, fading into the black at its edges.
+        // The map fills the panel; the gauges sit on darkened sides.
+        if (_style != null)
+          Positioned.fill(
+            child: MapLibreMap(
+              styleUrl: _style!,
+              initialCamera: _clusterCamera,
+              controller: _controller,
+              onUserGesture: _camera.pause,
+            ),
+          ),
+        const Positioned.fill(child: IgnorePointer(child: _SideShade())),
+        Positioned.fill(child: VehicleOverlay(camera: _camera, size: 52)),
         Positioned(
-          left: 620,
-          top: 110,
-          width: 680,
-          height: 470,
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(28),
-            child: Stack(
-              fit: StackFit.expand,
-              children: <Widget>[
-                if (_style != null)
-                  MapLibreMap(
-                    styleUrl: _style!,
-                    initialCamera: _clusterCamera,
-                    controller: _controller,
-                  ),
-                const IgnorePointer(child: _EdgeFade()),
-                const Center(child: VehicleMarker()),
-              ],
+          left: 40,
+          top: (720 - gauge) / 2,
+          width: gauge,
+          height: gauge,
+          child: _scaled(
+            _Gauge(
+              value: _rpm,
+              scale: 0.001,
+              max: 8,
+              step: 1,
+              redFrom: 6.5,
+              label: '1/min × 1000',
+              centre: ValueListenableBuilder<double>(
+                valueListenable: _speed,
+                builder: (_, double speed, _) => _Gear(speed: speed),
+              ),
             ),
           ),
         ),
         Positioned(
-          left: 30,
-          top: 70,
-          width: 580,
-          height: 580,
-          child: _Gauge(
-            value: _rpm,
-            scale: 0.001,
-            max: 8,
-            step: 1,
-            redFrom: 6.5,
-            label: '1/min × 1000',
-            centre: ValueListenableBuilder<double>(
-              valueListenable: _speed,
-              builder: (_, double speed, _) => _Gear(speed: speed),
+          right: 40,
+          top: (720 - gauge) / 2,
+          width: gauge,
+          height: gauge,
+          child: _scaled(
+            _Gauge(
+              value: _speed,
+              max: 180,
+              step: 20,
+              centre: ValueListenableBuilder<double>(
+                valueListenable: _speed,
+                builder: (_, double speed, _) => _Speed(speed: speed),
+              ),
             ),
           ),
         ),
         Positioned(
-          right: 30,
-          top: 70,
-          width: 580,
-          height: 580,
-          child: _Gauge(
-            value: _speed,
-            max: 180,
-            step: 20,
-            centre: ValueListenableBuilder<double>(
-              valueListenable: _speed,
-              builder: (_, double speed, _) => _Speed(speed: speed),
-            ),
-          ),
+          left: 600,
+          right: 600,
+          top: 22,
+          child: _TopBar(range: _range, trip: _trip, temperature: _temperature),
         ),
-        const Positioned(left: 620, right: 620, top: 40, child: _TopBar()),
         Positioned(
-          left: 540,
-          top: 24,
+          left: 520,
+          top: 14,
           child: TurnSignal(on: _left, right: false),
         ),
         Positioned(
-          right: 540,
-          top: 24,
+          right: 520,
+          top: 14,
           child: TurnSignal(on: _right, right: true),
         ),
-        const Positioned(
-          left: 620,
-          right: 620,
-          bottom: 60,
-          child: _BottomBar(),
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 28,
+          child: Center(child: FollowButton(camera: _camera)),
         ),
       ],
     );
   }
 }
 
-/// Darkens the map towards its edges so it blends into the black panel.
-class _EdgeFade extends StatelessWidget {
-  const _EdgeFade();
+/// A gauge drawn at its 580 px design size, scaled to the box it is in.
+Widget _scaled(Widget gauge) =>
+    FittedBox(child: SizedBox.square(dimension: 580, child: gauge));
+
+/// Darkens the sides behind the gauges and the top behind the bar, so they
+/// stay readable over the map.
+class _SideShade extends StatelessWidget {
+  const _SideShade();
 
   @override
   Widget build(BuildContext context) {
-    return const DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: RadialGradient(
-          radius: 0.95,
-          colors: <Color>[Color(0x00000000), Color(0x00000000), _background],
-          stops: <double>[0, 0.6, 1],
+    return const Stack(
+      fit: StackFit.expand,
+      children: <Widget>[
+        DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: <Color>[
+                Color(0xF0000000),
+                Color(0xB0000000),
+                Color(0x00000000),
+                Color(0x00000000),
+                Color(0xB0000000),
+                Color(0xF0000000),
+              ],
+              stops: <double>[0, 0.2, 0.34, 0.66, 0.8, 1],
+            ),
+          ),
         ),
-      ),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: <Color>[
+                Color(0xC0000000),
+                Color(0x00000000),
+                Color(0x00000000),
+                Color(0x80000000),
+              ],
+              stops: <double>[0, 0.18, 0.85, 1],
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -477,42 +523,23 @@ class _Gear extends StatelessWidget {
   }
 }
 
-class _TopBar extends StatelessWidget {
-  const _TopBar();
+/// Range, trip, time and outside temperature, from the vehicle signals.
+class _TopBar extends StatefulWidget {
+  const _TopBar({
+    required this.range,
+    required this.trip,
+    required this.temperature,
+  });
+
+  final ValueListenable<int?> range;
+  final ValueListenable<double?> trip;
+  final ValueListenable<int?> temperature;
 
   @override
-  Widget build(BuildContext context) {
-    const TextStyle style = TextStyle(color: _scale, fontSize: 26);
-    return const Row(
-      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-      children: <Widget>[
-        Row(
-          children: <Widget>[
-            Icon(Icons.local_gas_station, color: _scale, size: 28),
-            SizedBox(width: 8),
-            Text('480 km', style: style),
-          ],
-        ),
-        Row(
-          children: <Widget>[
-            Icon(Icons.navigation, color: _route, size: 28),
-            SizedBox(width: 8),
-            Text('Marunouchi', style: style),
-          ],
-        ),
-      ],
-    );
-  }
+  State<_TopBar> createState() => _TopBarState();
 }
 
-class _BottomBar extends StatefulWidget {
-  const _BottomBar();
-
-  @override
-  State<_BottomBar> createState() => _BottomBarState();
-}
-
-class _BottomBarState extends State<_BottomBar> {
+class _TopBarState extends State<_TopBar> {
   late final Timer _timer;
   DateTime _now = DateTime.now();
 
@@ -531,23 +558,42 @@ class _BottomBarState extends State<_BottomBar> {
     super.dispose();
   }
 
+  static const TextStyle _style = TextStyle(color: _scale, fontSize: 28);
+
+  Widget _item<T>(
+    IconData icon,
+    ValueListenable<T?> value,
+    String Function(T) text,
+  ) {
+    return ValueListenableBuilder<T?>(
+      valueListenable: value,
+      builder: (_, T? v, _) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Icon(icon, color: _dim, size: 28),
+          const SizedBox(width: 8),
+          Text(v == null ? '–' : text(v), style: _style),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    const TextStyle style = TextStyle(color: _scale, fontSize: 30);
     final String time =
         '${_now.hour.toString().padLeft(2, '0')}:'
         '${_now.minute.toString().padLeft(2, '0')}';
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceEvenly,
       children: <Widget>[
-        Text(time, style: style),
-        const Row(
-          children: <Widget>[
-            Icon(Icons.ac_unit, color: _dim, size: 26),
-            SizedBox(width: 6),
-            Text('8 °C', style: style),
-          ],
+        _item<int>(Icons.local_gas_station, widget.range, (int v) => '$v km'),
+        _item<double>(
+          Icons.route,
+          widget.trip,
+          (double v) => '${v.toStringAsFixed(1)} km',
         ),
+        Text(time, style: _style),
+        _item<int>(Icons.thermostat, widget.temperature, (int v) => '$v °C'),
       ],
     );
   }
