@@ -18,6 +18,7 @@ import 'package:maplibre_ivi_vehicle/maplibre_ivi_vehicle.dart';
 
 import 'cluster.dart';
 import 'drive.dart';
+import 'map_views.dart';
 import 'themes.dart';
 
 const String _style = String.fromEnvironment(
@@ -124,6 +125,18 @@ class _MapPageState extends State<MapPage> {
   String _mapStyle = _style;
   MapTheme _theme = MapTheme.fromEnvironment(MapTheme.day);
 
+  /// How the map follows the vehicle while driving (issue #52).
+  MapView _view = MapView.fromEnvironment(MapView.immersive);
+
+  void _nextView() {
+    setState(() => _view = _view.next);
+    final DriverCamera? camera = _camera;
+    if (camera == null) return; // used when the next drive starts
+    camera.view = _view;
+    // Back to following: a switch while the map was moved by hand.
+    if (!camera.following.value) camera.resume();
+  }
+
   Future<void> _nextTheme() async {
     setState(() => _theme = _theme.next);
     if (!_driving) return; // used when the next drive starts
@@ -157,7 +170,7 @@ class _MapPageState extends State<MapPage> {
       await signals.close();
       return;
     }
-    final DriverCamera camera = DriverCamera(_controller);
+    final DriverCamera camera = DriverCamera(_controller, view: _view);
     setState(() {
       _signals = signals;
       _camera = camera;
@@ -306,6 +319,13 @@ class _MapPageState extends State<MapPage> {
                                   'tap for ${_theme.next.label}',
                               onPressed: _nextTheme,
                               icon: Icon(_theme.icon),
+                            ),
+                            IconButton(
+                              tooltip:
+                                  'Map view: ${_view.label}; '
+                                  'tap for ${_view.next.label}',
+                              onPressed: _nextView,
+                              icon: Icon(_view.icon),
                             ),
                             IconButton(
                               tooltip: 'Turn left',
