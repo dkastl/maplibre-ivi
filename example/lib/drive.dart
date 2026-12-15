@@ -138,6 +138,16 @@ class DriverCamera {
   /// the moment of a turn before the camera follows).
   final ValueNotifier<double> markerTurn = ValueNotifier<double>(0);
 
+  /// Where the map shows the vehicle while not [following], in logical
+  /// pixels from the map's top left (issue #61); null while following, if
+  /// the vehicle is behind the camera, or with a library that can't tell.
+  final ValueNotifier<Offset?> vehicleOnMap = ValueNotifier<Offset?>(null);
+
+  /// False from a pause until the map has first placed the vehicle
+  /// ([vehicleOnMap]); meanwhile the marker stays where it was while
+  /// following, so it does not blink as a gesture starts.
+  final ValueNotifier<bool> placedOnMap = ValueNotifier<bool>(false);
+
   late final Ticker _ticker;
   final Stopwatch _clock = Stopwatch()..start();
 
@@ -153,6 +163,10 @@ class DriverCamera {
   double? _distance; // the distance factor, smoothed over time
   double _turnUntilMs = -1e9; // a turn signal was on until shortly before
   Duration _lastFrame = Duration.zero;
+  // The point the map follows on screen while not following, and the map
+  // it was sent to.
+  (double, double)? _tracked;
+  int _trackedGeneration = -1;
 
   void _wake() {
     _settled = false;
@@ -227,14 +241,20 @@ class DriverCamera {
 
   /// Stops following until [resumeAfter] has passed without another call.
   void pause() {
+    if (following.value) placedOnMap.value = false;
     following.value = false;
-    _ticker.stop();
+    // Keeps ticking: the marker stays on the vehicle while the map is moved
+    // by hand (until resume, after resumeAfter at the latest).
+    _wake();
     _resume?.cancel();
     _resume = Timer(resumeAfter, resume);
   }
 
   void resume() {
     _resume?.cancel();
+    if (_tracked != null) controller.trackPoint(null, null);
+    _tracked = null;
+    vehicleOnMap.value = null;
     following.value = true;
     _wake();
   }
@@ -245,6 +265,8 @@ class DriverCamera {
     following.dispose();
     vehicleOnScreen.dispose();
     markerTurn.dispose();
+    vehicleOnMap.dispose();
+    placedOnMap.dispose();
   }
 
   /// The position on the track at playback time [ms]: between the two
@@ -271,8 +293,44 @@ class DriverCamera {
     );
   }
 
+  /// While the map is moved by hand: the map follows the vehicle's position
+  /// on screen, and the marker goes where the map last showed it, turned by
+  /// the vehicle's heading against the map's bearing.
+  void _onFreeFrame() {
+    if (!controller.isReady || !controller.canTrackPoints) {
+      vehicleOnMap.value = null;
+      placedOnMap.value = true;
+      _ticker.stop();
+      return;
+    }
+    final VehicleState s = _at(_nowMs - _delayMs);
+    final (double, double) at = (s.latitude, s.longitude);
+    if (at != _tracked || controller.generation != _trackedGeneration) {
+      controller.trackPoint(s.latitude, s.longitude);
+      _tracked = at;
+      _trackedGeneration = controller.generation;
+    }
+    final TrackedPoint? p = controller.trackedPoint();
+    // Not projected yet: the marker stays where it was.
+    if (p == null || p.pending) return;
+    vehicleOnMap.value = p.position;
+    placedOnMap.value = true;
+    // As while following: a flat turn only on flat views.
+    double turn = (s.heading - p.bearing) % 360;
+    if (turn > 180) turn -= 360;
+    markerTurn.value = turn * ((60 - p.pitch) / 30).clamp(0.0, 1.0);
+  }
+
   void _onFrame(Duration _) {
-    if (_track.isEmpty || !following.value || _settled) {
+    if (_track.isEmpty) {
+      _ticker.stop();
+      return;
+    }
+    if (!following.value) {
+      _onFreeFrame();
+      return;
+    }
+    if (_settled) {
       _ticker.stop();
       return;
     }
@@ -363,7 +421,9 @@ class DriverCamera {
   }
 }
 
-/// The vehicle marker where [camera] shows the vehicle, while following.
+/// The vehicle marker where [camera] shows the vehicle: at its place on
+/// screen while following, and over the vehicle on the map while the map
+/// is moved by hand (issue #61).
 class VehicleOverlay extends StatelessWidget {
   const VehicleOverlay({super.key, required this.camera, this.size = 44});
 
@@ -373,36 +433,38 @@ class VehicleOverlay extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return IgnorePointer(
-      child: ValueListenableBuilder<bool>(
-        valueListenable: camera.following,
-        builder: (BuildContext context, bool following, _) {
-          if (!following) return const SizedBox.shrink();
-          return LayoutBuilder(
-            builder: (BuildContext context, BoxConstraints c) =>
-                ListenableBuilder(
-                  listenable: Listenable.merge(<Listenable>[
-                    camera.vehicleOnScreen,
-                    camera.markerTurn,
-                  ]),
-                  builder: (BuildContext context, _) => Stack(
-                    children: <Widget>[
-                      Positioned(
-                        left: (c.maxWidth - size) / 2,
-                        top:
-                            c.maxHeight * camera.vehicleOnScreen.value -
-                            size / 2,
-                        child: Transform.rotate(
-                          angle: camera.markerTurn.value * math.pi / 180,
-                          child: RepaintBoundary(
-                            child: VehicleMarker(size: size),
-                          ),
-                        ),
-                      ),
-                    ],
+      child: LayoutBuilder(
+        builder: (BuildContext context, BoxConstraints c) => ListenableBuilder(
+          listenable: Listenable.merge(<Listenable>[
+            camera.following,
+            camera.vehicleOnScreen,
+            camera.vehicleOnMap,
+            camera.placedOnMap,
+            camera.markerTurn,
+          ]),
+          builder: (BuildContext context, _) {
+            final Offset? at =
+                camera.following.value || !camera.placedOnMap.value
+                ? Offset(
+                    c.maxWidth / 2,
+                    c.maxHeight * camera.vehicleOnScreen.value,
+                  )
+                : camera.vehicleOnMap.value;
+            if (at == null) return const SizedBox.shrink();
+            return Stack(
+              children: <Widget>[
+                Positioned(
+                  left: at.dx - size / 2,
+                  top: at.dy - size / 2,
+                  child: Transform.rotate(
+                    angle: camera.markerTurn.value * math.pi / 180,
+                    child: RepaintBoundary(child: VehicleMarker(size: size)),
                   ),
                 ),
-          );
-        },
+              ],
+            );
+          },
+        ),
       ),
     );
   }

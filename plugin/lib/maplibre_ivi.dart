@@ -11,6 +11,28 @@ import 'package:flutter/widgets.dart';
 
 import 'src/bindings.dart';
 
+/// Where a map showed a tracked point: see
+/// [MapLibreMapController.trackedPoint].
+class TrackedPoint {
+  const TrackedPoint._(this.position, this.bearing, this.pitch)
+    : pending = false;
+  const TrackedPoint._pending()
+    : position = null,
+      bearing = 0,
+      pitch = 0,
+      pending = true;
+
+  /// In logical pixels from the map's top left; null if the point is behind
+  /// the camera or none is tracked.
+  final Offset? position;
+
+  /// The camera's bearing and pitch, in degrees, when it was projected.
+  final double bearing, pitch;
+
+  /// The map has not projected the latest point yet; nothing else is set.
+  final bool pending;
+}
+
 /// Where the map starts.
 class MapCamera {
   const MapCamera({
@@ -131,6 +153,50 @@ class MapLibreMapController {
       malloc.free(data);
     }
   }
+
+  /// Whether this library can follow a point on screen ([trackPoint]).
+  bool get canTrackPoints =>
+      Bindings.instance.trackPoint != null &&
+      Bindings.instance.trackedPoint != null;
+
+  /// Follows the point at [latitude]/[longitude] on screen, for a marker
+  /// drawn over the map: after each camera change the map works out where
+  /// it shows the point (see [trackedPoint]). With null, stops. Returns
+  /// false (and does nothing) if the map is not ready or the library is
+  /// older than this call.
+  bool trackPoint(double? latitude, double? longitude) {
+    final track = Bindings.instance.trackPoint;
+    if (!isReady || track == null) return false;
+    if (latitude == null || longitude == null) {
+      track(_map, 0, 0, 0);
+    } else {
+      track(_map, 1, latitude, longitude);
+    }
+    return true;
+  }
+
+  /// Where the map showed the [trackPoint] point after its last camera
+  /// change, in logical pixels from the map's top left (maybe off the
+  /// view), with the camera's bearing and pitch then; see [TrackedPoint].
+  /// Null if the map is not ready or the library is older than this call.
+  /// The camera moves on the map's own thread, so this may be a frame
+  /// behind.
+  TrackedPoint? trackedPoint() {
+    final read = Bindings.instance.trackedPoint;
+    if (!isReady || read == null) return null;
+    final Pointer<Double> out = _trackedOut;
+    final int result = read(_map, out);
+    if (result < 0) return const TrackedPoint._pending();
+    return TrackedPoint._(
+      result == 0 ? null : Offset(out[0], out[1]),
+      out[2],
+      out[3],
+    );
+  }
+
+  // Read each frame while the map is moved by hand: one buffer for all
+  // (Dart calls this on one thread).
+  static final Pointer<Double> _trackedOut = malloc<Double>(4);
 
   /// Turns the view by [degrees] (positive turns it to the right, like a
   /// higher compass heading).

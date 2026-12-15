@@ -157,6 +157,18 @@ class Bindings {
               void Function(Pointer<MlIviMap>, double)
             >('mlivi_map_bearing_by')
           : ((Pointer<MlIviMap> _, double _) {}),
+      trackPoint = lib.providesSymbol('mlivi_map_track_point')
+          ? lib.lookupFunction<
+              Void Function(Pointer<MlIviMap>, Int32, Double, Double),
+              void Function(Pointer<MlIviMap>, int, double, double)
+            >('mlivi_map_track_point')
+          : null,
+      trackedPoint = lib.providesSymbol('mlivi_map_tracked_point')
+          ? lib.lookupFunction<
+              Int32 Function(Pointer<MlIviMap>, Pointer<Double>),
+              int Function(Pointer<MlIviMap>, Pointer<Double>)
+            >('mlivi_map_tracked_point')
+          : null,
       setGeoJson = lib.providesSymbol('mlivi_map_set_geojson')
           ? lib.lookupFunction<
               Int32 Function(Pointer<MlIviMap>, Pointer<Utf8>, Pointer<Utf8>),
@@ -206,6 +218,8 @@ class Bindings {
     int,
   )?
   easeTo;
+  final void Function(Pointer<MlIviMap>, int, double, double)? trackPoint;
+  final int Function(Pointer<MlIviMap>, Pointer<Double>)? trackedPoint;
   final int Function(Pointer<MlIviMap>, Pointer<Utf8>, Pointer<Utf8>)?
   setGeoJson;
   final void Function(Pointer<MlIviMap>) destroy;
