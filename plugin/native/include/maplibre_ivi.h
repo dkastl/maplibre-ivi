@@ -81,6 +81,18 @@ MLIVI_EXPORT void mlivi_map_look_at(MlIviMap* map, double eye_latitude,
  * thread. Added after the first version: check for the symbol. */
 MLIVI_EXPORT int mlivi_map_set_geojson(MlIviMap* map, const char* source_id,
                                        const char* geojson);
+/* Follows a point on screen, for a marker drawn over the map: after each
+ * camera change the map projects (latitude, longitude) to logical pixels of
+ * the map view. enabled = 0 stops it. Asynchronous, like the camera calls.
+ * Added after the first version: check for the symbol. */
+MLIVI_EXPORT void mlivi_map_track_point(MlIviMap* map, int enabled,
+                                        double latitude, double longitude);
+/* The tracked point as last projected: out[0..3] = x, y (logical pixels
+ * from the top left), the camera's bearing and pitch in degrees. Returns 1
+ * if the point is in front of the camera, else 0 (also before the first
+ * projection or with no point tracked). Any thread. Added after the first
+ * version: check for the symbol. */
+MLIVI_EXPORT int mlivi_map_tracked_point(MlIviMap* map, double* out);
 /* Gestures, in logical pixels of the map view. */
 MLIVI_EXPORT void mlivi_map_move_by(MlIviMap* map, double dx, double dy);
 MLIVI_EXPORT void mlivi_map_scale_by(MlIviMap* map, double scale, double x,

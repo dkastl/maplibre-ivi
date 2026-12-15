@@ -343,6 +343,15 @@ void Backend::DeleteBuffers() {
 class DebugObserver final : public mln::MapObserver {
  public:
   std::function<void()> style_loaded;
+  // Called on the map thread whenever the camera may have moved.
+  std::function<void()> camera_changed;
+
+  void onCameraIsChanging() override {
+    if (camera_changed) camera_changed();
+  }
+  void onCameraDidChange(CameraChangeMode) override {
+    if (camera_changed) camera_changed();
+  }
 
   void onDidFinishLoadingStyle() override {
     MLIVI_DEBUG("style loaded");
@@ -503,6 +512,36 @@ struct MlIviMap {
     if (auto* g = source->as<mln::style::GeoJSONSource>()) g->setGeoJSON(it->second);
   }
 
+  // A point the app follows on screen (mlivi_map_track_point), map thread
+  // only; projected after each camera change into tracked_screen.
+  std::optional<mln::LatLng> tracked;
+  std::mutex tracked_mutex;
+  std::array<double, 4> tracked_screen{};  // x, y, bearing, pitch
+  bool tracked_visible = false;
+
+  // Projects the tracked point with the current camera (map thread only).
+  // A point behind the camera projects to a mirrored place on screen:
+  // counted visible only if the screen point leads back to it.
+  void ProjectTracked() {
+    if (!map) return;
+    std::array<double, 4> screen{};
+    bool visible = false;
+    if (tracked) {
+      const mln::ScreenCoordinate p = map->pixelForLatLng(*tracked);
+      if (std::isfinite(p.x) && std::isfinite(p.y)) {
+        const mln::LatLng back = map->latLngForPixel(p);
+        visible = std::abs(back.latitude() - tracked->latitude()) < 1e-4 &&
+                  std::abs(back.longitude() - tracked->longitude()) < 1e-4;
+      }
+      const mln::CameraOptions camera = map->getCameraOptions();
+      screen = {p.x, p.y, camera.bearing.value_or(0),
+                camera.pitch.value_or(0)};
+    }
+    std::lock_guard<std::mutex> lock(tracked_mutex);
+    tracked_screen = screen;
+    tracked_visible = visible;
+  }
+
   // Posts fn to the map thread.
   template <typename Fn>
   void Post(Fn&& fn) {
@@ -648,6 +687,7 @@ void MapThread(MlIviMap* m, MlIviMapOptions options, std::string style_url,
   m->observer.style_loaded = [m] {
     for (const auto& entry : m->geojson) m->ApplyGeoJson(entry.first);
   };
+  m->observer.camera_changed = [m] { m->ProjectTracked(); };
   m->map = std::make_unique<mln::Map>(
       *m->frontend, m->observer,
       mln::MapOptions().withSize(logical).withPixelRatio(ratio),
@@ -884,6 +924,28 @@ MLIVI_EXPORT int mlivi_map_set_geojson(MlIviMap* m, const char* source_id,
     m->ApplyGeoJson(id);
   });
   return 1;
+}
+
+MLIVI_EXPORT void mlivi_map_track_point(MlIviMap* m, int enabled,
+                                        double latitude, double longitude) {
+  if (m == nullptr) return;
+  m->Post([=] {
+    if (enabled != 0) {
+      m->tracked = mln::LatLng{latitude, longitude};
+    } else {
+      m->tracked.reset();
+    }
+    m->ProjectTracked();
+  });
+}
+
+MLIVI_EXPORT int mlivi_map_tracked_point(MlIviMap* m, double* out) {
+  if (m == nullptr || out == nullptr) return 0;
+  std::lock_guard<std::mutex> lock(m->tracked_mutex);
+  for (size_t i = 0; i < m->tracked_screen.size(); i++) {
+    out[i] = m->tracked_screen[i];
+  }
+  return m->tracked_visible ? 1 : 0;
 }
 
 MLIVI_EXPORT void mlivi_map_move_by(MlIviMap* m, double dx, double dy) {

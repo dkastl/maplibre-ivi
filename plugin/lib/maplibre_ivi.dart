@@ -132,6 +132,44 @@ class MapLibreMapController {
     }
   }
 
+  /// Whether this library can follow a point on screen ([trackPoint]).
+  bool get canTrackPoints =>
+      Bindings.instance.trackPoint != null &&
+      Bindings.instance.trackedPoint != null;
+
+  /// Follows the point at [latitude]/[longitude] on screen, for a marker
+  /// drawn over the map: after each camera change the map works out where
+  /// it shows the point (see [trackedPoint]). With null, stops. Returns
+  /// false (and does nothing) if the map is not ready or the library is
+  /// older than this call.
+  bool trackPoint(double? latitude, double? longitude) {
+    final track = Bindings.instance.trackPoint;
+    if (!isReady || track == null) return false;
+    if (latitude == null || longitude == null) {
+      track(_map, 0, 0, 0);
+    } else {
+      track(_map, 1, latitude, longitude);
+    }
+    return true;
+  }
+
+  /// Where the map showed the [trackPoint] point after its last camera
+  /// change, in logical pixels from the map's top left, with the camera's
+  /// bearing and pitch then; null if the point was behind the camera, none
+  /// is tracked or the library is older than this call. The camera moves on
+  /// the map's own thread, so this may be a frame behind.
+  ({Offset position, double bearing, double pitch})? trackedPoint() {
+    final read = Bindings.instance.trackedPoint;
+    if (!isReady || read == null) return null;
+    final Pointer<Double> out = malloc<Double>(4);
+    try {
+      if (read(_map, out) == 0) return null;
+      return (position: Offset(out[0], out[1]), bearing: out[2], pitch: out[3]);
+    } finally {
+      malloc.free(out);
+    }
+  }
+
   /// Turns the view by [degrees] (positive turns it to the right, like a
   /// higher compass heading).
   void bearingBy(double degrees) {
