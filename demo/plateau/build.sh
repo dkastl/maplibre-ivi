@@ -32,9 +32,9 @@ print("「3D都市モデル（Project PLATEAU）" + "・".join(wards.values())
 
 # z13: the driving style shows 3D buildings from there. z16 is detailed
 # enough; MapLibre overzooms it. Tiles stay under tippecanoe's 500 kB by
-# leaving out the smallest buildings where needed: for a large area at
-# z13-14 only, which are drawn far from the camera. Up close, every
-# building is there.
+# leaving out the smallest buildings where needed. For the area inside the
+# Yamanote line that is z13-14 only, drawn far from the camera; check the
+# "strategies" in the metadata (pmtiles show) for other areas.
 # Relative paths: tippecanoe records its command line in the metadata.
 cd "$here"
 tippecanoe --force --quiet \

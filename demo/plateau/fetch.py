@@ -122,8 +122,11 @@ def main() -> int:
     ap.add_argument("--dry-run", action="store_true", help="list the files and sizes only")
     args = ap.parse_args()
     if args.bbox:
-        args.meshes += meshes_in(*(float(x) for x in args.bbox.split(",")))
-    args.meshes = args.meshes or DEFAULT_MESHES
+        box = [float(x) for x in args.bbox.split(",")]
+        if len(box) != 4 or box[0] >= box[2] or box[1] >= box[3]:
+            ap.error("--bbox: west,south,east,north")
+        args.meshes += meshes_in(*box)
+    args.meshes = list(dict.fromkeys(args.meshes)) or DEFAULT_MESHES
 
     files = []
     for mesh in args.meshes:

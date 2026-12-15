@@ -531,8 +531,14 @@ Future<String> _makeDrivingStyle(String baseUrl, MapTheme? theme) async {
     await file.writeAsString(jsonEncode(style), flush: true);
     return Uri.file(file.path).toString();
   } catch (e) {
-    debugPrint('driving style: $e; using $source');
     _drivingStyles.remove('$baseUrl ${theme?.name}'); // try again next time
+    // With a data folder whose style can't be read, stay offline: a blank
+    // map, not the online one.
+    if (offlineData != null && source == baseUrl) {
+      debugPrint('driving style: $e; offline data unreadable, blank map');
+      return blankStyle();
+    }
+    debugPrint('driving style: $e; using $source');
     return source;
   } finally {
     http.close(force: true);

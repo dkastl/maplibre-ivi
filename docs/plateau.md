@@ -58,9 +58,11 @@ demo/plateau/build.sh
 
 `--bbox WEST,SOUTH,EAST,NORTH` fetches every mesh covering a box instead;
 the [offline data](offline.md) uses it for the area inside the Yamanote
-line. For a large area, tiles at zoom 13 and 14 leave out the smallest
-buildings where a tile would grow past 500 kB; from zoom 15 every building
-is there.
+line. Tiles leave out the smallest buildings where one would grow past
+500 kB. For the Yamanote area that happens at zoom 13 and 14 only, which are
+drawn far from the camera; from zoom 15 every building is there. For other
+areas, the `strategies` in the tiles' metadata (`pmtiles show`) say where
+buildings were left out.
 
 By default it fetches the nine meshes around the
 [Imperial Palace loop](simulated-drive.md#the-route-and-the-drive):

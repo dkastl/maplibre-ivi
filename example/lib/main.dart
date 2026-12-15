@@ -129,6 +129,9 @@ class _MapPageState extends State<MapPage> {
 
   /// The map style; a calmer driving version while driving.
   String? _mapStyle = offlineData == null ? _style : null;
+
+  /// Why the offline data folder's style couldn't be loaded, if it couldn't.
+  String? _offlineError;
   MapTheme _theme = MapTheme.fromEnvironment(MapTheme.day);
 
   /// How the map follows the vehicle while driving (issue #52).
@@ -218,13 +221,25 @@ class _MapPageState extends State<MapPage> {
   void initState() {
     super.initState();
     if (offlineData != null) {
-      baseStyle(_style).then((String style) {
-        if (!mounted) return;
-        setState(() {
-          _baseStyle = style;
-          _mapStyle ??= style;
-        });
-      }, onError: (Object e) => debugPrint('offline style: $e'));
+      baseStyle(_style).then(
+        (String style) {
+          if (!mounted) return;
+          setState(() {
+            _baseStyle = style;
+            _mapStyle ??= style;
+          });
+        },
+        onError: (Object e) {
+          debugPrint('offline style: $e');
+          if (mounted) {
+            setState(
+              () => _offlineError =
+                  'Offline map data: cannot read '
+                  '$offlineData/style.json',
+            );
+          }
+        },
+      );
     }
     // MAPLIBRE_IVI_DRIVE=1 starts driving at once (headless checks).
     if (Platform.environment['MAPLIBRE_IVI_DRIVE'] == '1') _toggleDrive();
@@ -301,7 +316,11 @@ class _MapPageState extends State<MapPage> {
                           detailByDistance: true,
                         )
                       : Center(
-                          child: Text(_showMap ? 'Loading map' : 'Map removed'),
+                          child: Text(
+                            !_showMap
+                                ? 'Map removed'
+                                : _offlineError ?? 'Loading map',
+                          ),
                         ),
                 ),
                 if (_camera != null && _showMap) ..._driveOverlay(_camera!),

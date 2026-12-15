@@ -10,14 +10,29 @@ import 'offline.dart';
 /// The PLATEAU building tiles: a source URL MapLibre Native can read, such
 /// as `pmtiles://file:///path/to/plateau-buildings.pmtiles`. Empty: none.
 /// PLATEAU_TILES_URL at build time, else those in the offline data folder.
-String get plateauTiles {
+String get plateauTiles => _plateau.$1;
+
+/// The credit for the PLATEAU tiles in use: the offline data folder's,
+/// which names the wards it was built from, for its tiles; else
+/// [plateauRouteAttribution].
+String get plateauAttribution => _plateau.$2;
+
+/// Tiles and credit, found once: the environment doesn't change.
+final (String, String) _plateau = () {
   const String defined = String.fromEnvironment('PLATEAU_TILES_URL');
-  if (defined.isNotEmpty) return defined;
+  if (defined.isNotEmpty) return (defined, plateauRouteAttribution);
   final String? dir = offlineData;
-  if (dir == null) return '';
-  final File file = File('$dir/plateau-buildings.pmtiles');
-  return file.existsSync() ? 'pmtiles://${Uri.file(file.absolute.path)}' : '';
-}
+  if (dir == null) return ('', plateauRouteAttribution);
+  final File tiles = File('$dir/plateau-buildings.pmtiles');
+  if (!tiles.existsSync()) return ('', plateauRouteAttribution);
+  final File credit = File('$dir/plateau-attribution.txt');
+  return (
+    'pmtiles://${Uri.file(tiles.absolute.path)}',
+    credit.existsSync()
+        ? credit.readAsStringSync().trim()
+        : plateauRouteAttribution,
+  );
+}();
 
 /// Credit for the map data, for the corner of the map. With PLATEAU tiles
 /// set it names PLATEAU too, also on maps that don't draw them (the normal
@@ -29,15 +44,6 @@ String get mapAttribution => <String>[
     '© OpenMapTiles © OpenStreetMap contributors',
   if (plateauTiles.isNotEmpty) plateauAttribution,
 ].join('  ');
-
-/// The credit for the PLATEAU tiles in use: from the offline data folder,
-/// which names the wards it was built from, else [plateauRouteAttribution].
-String get plateauAttribution {
-  final String? dir = offlineData;
-  final File file = File('$dir/plateau-attribution.txt');
-  if (dir != null && file.existsSync()) return file.readAsStringSync().trim();
-  return plateauRouteAttribution;
-}
 
 /// The PLATEAU site policy asks to name the source and to say the data was
 /// processed. The wards are those of the meshes demo/plateau fetches by

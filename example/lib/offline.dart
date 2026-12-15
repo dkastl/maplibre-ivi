@@ -53,6 +53,30 @@ String resolveDataUrls(String style, String folderUrl) {
   );
 }
 
+/// A style with nothing but a grey background, for when the data folder's
+/// style can't be read: the map stays offline and shows that it's empty.
+Future<String> blankStyle() async {
+  final Directory tmp = await Directory.systemTemp.createTemp(
+    'maplibre-ivi-blank-',
+  );
+  final File file = File('${tmp.path}/style.json');
+  await file.writeAsString(
+    jsonEncode(<String, dynamic>{
+      'version': 8,
+      'sources': <String, dynamic>{},
+      'layers': <dynamic>[
+        <String, dynamic>{
+          'id': 'background',
+          'type': 'background',
+          'paint': <String, dynamic>{'background-color': '#8a8f98'},
+        },
+      ],
+    }),
+    flush: true,
+  );
+  return Uri.file(file.path).toString();
+}
+
 /// Reads a style: from a file for `file:` URLs, else over HTTP with [http].
 Future<String> readStyle(Uri url, HttpClient http) async {
   if (url.scheme == 'file') return File.fromUri(url).readAsString();

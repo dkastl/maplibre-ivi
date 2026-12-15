@@ -58,12 +58,12 @@ def fontstacks(style: dict) -> set[str]:
         if isinstance(font, list) and all(isinstance(f, str) for f in font):
             stacks.add(",".join(font))
         elif font is not None:
-            # An expression: take every literal font list in it.
+            # An expression: take the font lists in its ["literal", [...]].
             def walk(x):
                 if isinstance(x, list):
-                    if x and all(isinstance(f, str) for f in x) and x[0] not in (
-                            "literal", "step", "match", "case", "coalesce"):
-                        stacks.add(",".join(x))
+                    if (len(x) == 2 and x[0] == "literal" and isinstance(x[1], list)
+                            and all(isinstance(f, str) for f in x[1])):
+                        stacks.add(",".join(x[1]))
                     for y in x:
                         walk(y)
             walk(font)
@@ -78,7 +78,10 @@ def main() -> int:
     data: Path = args.data
     data.mkdir(parents=True, exist_ok=True)
 
-    style = json.loads(get(args.style))
+    body = get(args.style)
+    if body is None:
+        raise SystemExit(f"style {args.style} not found")
+    style = json.loads(body)
 
     # Sources: the OpenMapTiles vector tiles from the folder; nothing else.
     vector = [k for k, s in style["sources"].items() if s.get("type") == "vector"]
@@ -98,6 +101,8 @@ def main() -> int:
 
     # Sprites: the 1x and 2x sheets and their indexes.
     sprite = style.get("sprite")
+    if sprite is not None and not isinstance(sprite, str):
+        raise SystemExit("styles with several sprites are not supported")
     if isinstance(sprite, str):
         (data / "sprites").mkdir(exist_ok=True)
         name = sprite.rstrip("/").rsplit("/", 1)[-1]
