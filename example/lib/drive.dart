@@ -74,7 +74,8 @@ Future<VehicleSignals> openVehicleSignals(
 /// built-in drive). The camera plays back the track of reported positions
 /// a little behind the newest one, at the updates' even rhythm, so it moves
 /// smoothly and never leaves the track. The eye sits [back] metres behind the car
-/// and [up] metres above it, looking at the road [ahead] metres in front:
+/// (ahead of it in 2D heading up, see MapView) and [up] metres above it,
+/// looking at the road [ahead] metres in front:
 /// above the street the car came along, not swinging through buildings.
 ///
 /// Like a navigation app, the camera adapts to the drive: closer and lower
