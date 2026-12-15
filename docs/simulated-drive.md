@@ -323,8 +323,9 @@ the camera back, and it comes back by itself after 15 seconds without
 gestures (`MapLibreMap.onUserGesture`).
 Meanwhile the arrow stays on the vehicle: the map projects the vehicle's
 position to the screen after each camera change
-(`MapLibreMapController.trackPoint` and `trackedPoint`), and the arrow turns
-by the vehicle's heading against the map's bearing. With a native library
+(`MapLibreMapController.trackPoint` and `trackedPoint`), and on flat views
+the arrow turns by the vehicle's heading against the map's bearing. When the
+vehicle is behind the camera, the arrow is hidden. With a native library
 from before these calls, the arrow is hidden while not following.
 
 ## Frame rate
