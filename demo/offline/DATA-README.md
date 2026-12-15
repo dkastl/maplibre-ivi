@@ -10,7 +10,7 @@ with `MAPLIBRE_IVI_DATA=/path/to/this/folder`; see `docs/offline.md` there.
 | `plateau-buildings.pmtiles` | 3D buildings from Project PLATEAU, processed | [PLATEAU site policy](https://www.mlit.go.jp/plateau/site-policy/) (compatible with CC BY 4.0); credit in `plateau-attribution.txt` |
 | `style.json` | OpenFreeMap's "liberty" style, URLs pointing into this folder | Derived from [OSM Liberty](https://github.com/maputnik/osm-liberty/blob/gh-pages/LICENSE.md) by OpenFreeMap: style code BSD-3-Clause; design derived from OSM Bright (CC BY 3.0) and the OpenMapTiles design (CC BY 4.0), which asks for the OpenMapTiles credit |
 | `sprites/` | The style's icons | as the style |
-| `fonts/` | Noto Sans glyphs as served by OpenFreeMap | [SIL Open Font License](https://openfontlicense.org/) |
+| `fonts/` | Noto Sans glyphs as served by OpenFreeMap, only the ranges for Japanese and English labels (others are empty files) | [SIL Open Font License](https://openfontlicense.org/) |
 
 This folder contains a database derived from OpenStreetMap. If you pass it
 on, offer it under the ODbL and keep the credits.

@@ -34,7 +34,9 @@ it downloading. Then copy the folder to where the demo runs.
 What it does:
 
 1. **Style, fonts and icons** (`make_style.py`): downloads OpenFreeMap's
-   "liberty" style, its sprites and all glyph ranges of the fonts it names.
+   "liberty" style, its sprites and the glyph ranges of the fonts it names
+   that Japanese and English labels need (Latin, Greek, symbols, kana and
+   the CJK ideographs; not Hangul, CJK Extension A or other scripts).
    It writes `style.json` with every URL pointing into the folder as
    `{data}/…`; the app puts in the folder's location when it loads the
    style, so the folder can live anywhere. The shaded relief layer, which
@@ -54,7 +56,7 @@ running it again only rebuilds. Neither they nor the folder are in git.
 
 | In the folder | Size |
 | --- | --- |
-| `fonts/` | about 100 MB |
+| `fonts/` | about 56 MB |
 | `openmaptiles.pmtiles` | about 25 MB |
 | `plateau-buildings.pmtiles` | about 60 MB (about 430,000 buildings) |
 | `style.json`, `sprites/`, `README.md`, `plateau-attribution.txt` | under 1 MB |

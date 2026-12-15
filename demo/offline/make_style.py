@@ -10,7 +10,9 @@ sources (shaded relief) are left out.
 
     python3 demo/offline/make_style.py DATA_DIR [--style URL]
 
-Already downloaded fonts and sprites are kept.
+Already downloaded fonts and sprites are kept. Only the glyph ranges for
+Japanese and English labels are kept (GLYPH_RANGES); the others are empty
+files, also in a folder built before.
 
 Copyright (c) 2026, the maplibre-ivi contributors. BSD-2-Clause.
 """
@@ -29,6 +31,25 @@ from pathlib import Path
 DEFAULT_STYLE = "https://tiles.openfreemap.org/styles/liberty"
 USER_AGENT = "maplibre-ivi offline data builder"
 TILES = "{data}/openmaptiles.pmtiles"
+
+# The glyph ranges kept, as (first, last) code points: what Japanese and
+# English labels need. The rest (Hangul, CJK Extension A, Cyrillic, Arabic,
+# Indic and other scripts) is about half of the fonts' size.
+GLYPH_RANGES = [
+    (0x0000, 0x03FF),  # Latin, Latin-1, Latin Extended A/B, IPA, Greek
+    (0x1E00, 0x1EFF),  # Latin Extended Additional
+    (0x2000, 0x2FFF),  # punctuation, symbols, dingbats, CJK and Kangxi radicals
+    (0x3000, 0x33FF),  # CJK symbols, hiragana, katakana, enclosed CJK
+    (0x4E00, 0x9FFF),  # CJK unified ideographs
+    (0xF900, 0xFAFF),  # CJK compatibility ideographs
+    (0xFE00, 0xFFFF),  # variation selectors, CJK forms, full and half width
+]
+
+
+def kept(start: int) -> bool:
+    """Whether the 256 code points from [start] meet a kept range."""
+    return any(first <= start + 255 and start <= last
+               for first, last in GLYPH_RANGES)
 
 
 def get(url: str) -> bytes | None:
@@ -115,22 +136,30 @@ def main() -> int:
                 dest.write_bytes(body)
         style["sprite"] = f"{{data}}/sprites/{name}"
 
-    # Glyphs: all 256 ranges of every font stack the style uses. Ranges the
-    # font doesn't have are empty files, so MapLibre needn't ask again.
+    # Glyphs: the kept ranges of every font stack the style uses. The others,
+    # and ranges the font doesn't have, are empty files, so MapLibre needn't
+    # ask again (a label in another script shows without those characters).
     glyphs = style["glyphs"]
     for stack in sorted(fontstacks(style)):
         folder = data / "fonts" / stack
         folder.mkdir(parents=True, exist_ok=True)
-        have = 0
+        have = wanted = 0
         for start in range(0, 65536, 256):
             rng = f"{start}-{start + 255}"
             dest = folder / f"{rng}.pbf"
-            if not dest.exists():
+            if not kept(start):
+                if not dest.exists() or dest.stat().st_size > 0:
+                    dest.write_bytes(b"")
+                continue
+            wanted += 1
+            # Also an empty file: a range kept now but left out before.
+            if not dest.exists() or dest.stat().st_size == 0:
                 url = (glyphs.replace("{fontstack}", urllib.parse.quote(stack))
                        .replace("{range}", rng))
                 dest.write_bytes(get(url) or b"")
             have += dest.stat().st_size > 0
-        print(f"font {stack}: {have} of 256 ranges")
+        print(f"font {stack}: {have} of {wanted} kept ranges have glyphs "
+              f"(of 256)")
     style["glyphs"] = "{data}/fonts/{fontstack}/{range}.pbf"
 
     (data / "style.json").write_text(
