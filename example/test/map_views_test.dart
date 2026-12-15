@@ -42,6 +42,17 @@ void main() {
     expect(v, MapView.immersive);
   });
 
+  test('gliding between any two views never puts the eye above the look point', () {
+    for (final a in MapView.values) {
+      for (final b in MapView.values) {
+        for (final t in [0.25, 0.5, 0.75]) {
+          final g = a.geometry.lerp(b.geometry, t);
+          expect(g.back + g.ahead, greaterThan(0.4), reason: '${a.name} → ${b.name} at $t');
+        }
+      }
+    }
+  });
+
   test('gliding: part of the way, then near enough to stop', () {
     final from = MapView.immersive.geometry;
     final to = MapView.northUp.geometry;

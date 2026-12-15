@@ -416,7 +416,8 @@ All views keep following the track, closing in at turns and moving out with
 speed (the distances scale together), and pause on a gesture. A switch while
 paused follows the vehicle again. The vehicle stays centred left to right;
 in 2D heading up it sits at about 71 % of the height, so more road ahead
-shows, and in 2D north up in the middle (there, ahead turns with every turn).
+shows, and 2D north up keeps it in the middle, since "ahead" changes direction at
+every turn.
 The arrow turns with the vehicle where the map is flat (north up, and the
 moment of a turn before the camera follows); on the steep views it points
 up. In the 2D views (only there) the route line keeps a minimum width and the stops
