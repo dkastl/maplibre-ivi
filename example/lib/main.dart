@@ -428,10 +428,16 @@ class _MapPageState extends State<MapPage> {
                   left: 8,
                   right: 8,
                   bottom: 4,
-                  child: Text(
-                    mapAttribution,
-                    textAlign: TextAlign.right,
-                    style: const TextStyle(fontSize: 11, color: Colors.black54),
+                  // Taps go through to the map and the Follow button.
+                  child: IgnorePointer(
+                    child: Text(
+                      mapAttribution,
+                      textAlign: TextAlign.right,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: Colors.black54,
+                      ),
+                    ),
                   ),
                 ),
               ],
