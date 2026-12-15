@@ -11,14 +11,19 @@ import 'package:flutter/material.dart';
 /// it and [up] above the road, looking at a point [ahead] of it. The
 /// distances scale together with speed (see DriverCamera).
 class ViewGeometry {
-  const ViewGeometry({required this.back, required this.up, required this.ahead});
+  const ViewGeometry({
+    required this.back,
+    required this.up,
+    required this.ahead,
+  });
 
   final double back, up, ahead;
 
   /// Where the vehicle appears on screen: 0 is the top of the map, 1 the
   /// bottom; it is always centred left to right.
   double get vehicleY {
-    final double below = math.atan2(up, back) - math.atan2(up, back + ahead); // radians
+    final double below =
+        math.atan2(up, back) - math.atan2(up, back + ahead); // radians
     // MapLibre's vertical field of view is 36.87°: tan(half) = 1/3.
     return 0.5 + 1.5 * math.tan(below);
   }
@@ -36,8 +41,11 @@ class ViewGeometry {
   /// Close enough to [other] to stop moving: within 0.5 % (at least
   /// 5 cm), so a long glide ends in about three seconds.
   bool near(ViewGeometry other) {
-    bool close(double a, double b) => (a - b).abs() < math.max(0.05, 0.005 * math.max(a.abs(), b.abs()));
-    return close(back, other.back) && close(up, other.up) && close(ahead, other.ahead);
+    bool close(double a, double b) =>
+        (a - b).abs() < math.max(0.05, 0.005 * math.max(a.abs(), b.abs()));
+    return close(back, other.back) &&
+        close(up, other.up) &&
+        close(ahead, other.ahead);
   }
 }
 
@@ -45,19 +53,41 @@ class ViewGeometry {
 /// tap of the switcher goes to the [next] one; the camera glides there.
 enum MapView {
   /// Low behind the car, looking far ahead.
-  immersive('Immersive', Icons.view_in_ar, ViewGeometry(back: 40, up: 16, ahead: 50)),
+  immersive(
+    'Immersive',
+    Icons.view_in_ar,
+    ViewGeometry(back: 40, up: 16, ahead: 50),
+  ),
 
   /// Higher up and about 45° tilted: more of the area around.
-  overview('Overview', Icons.terrain, ViewGeometry(back: 220, up: 280, ahead: 60)),
+  overview(
+    'Overview',
+    Icons.terrain,
+    ViewGeometry(back: 220, up: 280, ahead: 60),
+  ),
 
   /// Flat, turning with the vehicle's heading. The eye is half a metre
   /// behind the point below it, so that the map knows which way is up.
-  headingUp('2D, heading up', Icons.navigation, ViewGeometry(back: 0.5, up: 700, ahead: 0)),
+  headingUp(
+    '2D, heading up',
+    Icons.navigation,
+    ViewGeometry(back: 0.5, up: 700, ahead: 0),
+  ),
 
   /// Flat, north at the top; the vehicle marker turns instead.
-  northUp('2D, north up', Icons.explore, ViewGeometry(back: 0.5, up: 700, ahead: 0), fixedNorth: true);
+  northUp(
+    '2D, north up',
+    Icons.explore,
+    ViewGeometry(back: 0.5, up: 700, ahead: 0),
+    fixedNorth: true,
+  );
 
-  const MapView(this.label, this.icon, this.geometry, {this.fixedNorth = false});
+  const MapView(
+    this.label,
+    this.icon,
+    this.geometry, {
+    this.fixedNorth = false,
+  });
 
   final String label;
   final IconData icon;

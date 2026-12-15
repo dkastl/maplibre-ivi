@@ -20,6 +20,7 @@ import 'package:maplibre_ivi/maplibre_ivi.dart';
 import 'package:maplibre_ivi_vehicle/maplibre_ivi_vehicle.dart';
 
 import 'map_views.dart';
+import 'plateau.dart';
 import 'route_view.dart';
 import 'themes.dart';
 
@@ -201,7 +202,8 @@ class DriverCamera {
       // A jump (a new route, a lap restart far away): no gliding across.
       if (_metres(_track.last.$2, s) > 100) {
         _track.clear();
-        _heading = null; // the camera turns at once, not round from the old place
+        _heading =
+            null; // the camera turns at once, not round from the old place
       }
     }
     _track.add((at, s));
@@ -287,10 +289,13 @@ class DriverCamera {
     // North up: the camera turns to north (gliding there after a switch)
     // and stays; the marker turns instead.
     final double headingGoal = _view.fixedNorth ? 0 : s.heading;
-    final double tau = _view.fixedNorth ? 0.8 : 0.4 + s.speed.clamp(0.0, 120.0) / 100;
+    final double tau = _view.fixedNorth
+        ? 0.8
+        : 0.4 + s.speed.clamp(0.0, 120.0) / 100;
     double dh = (headingGoal - (_heading ?? headingGoal)) % 360;
     if (dh > 180) dh -= 360;
-    _heading = ((_heading ?? headingGoal) + dh * (1 - math.exp(-dt / tau))) % 360;
+    _heading =
+        ((_heading ?? headingGoal) + dh * (1 - math.exp(-dt / tau))) % 360;
     // To another view: over about a second.
     final ViewGeometry goal = _view.geometry;
     final bool arrived = _geometry.near(goal);
@@ -316,7 +321,10 @@ class DriverCamera {
     final double dd = target - d0;
     // Closer within about 1.5 s (before a turn), farther over 4 s.
     _distance = d0 + dd * (1 - math.exp(-dt / (dd < 0 ? 1.5 : 4)));
-    if (playAt >= _track.last.$1 && dh.abs() < 0.05 && dd.abs() < 0.002 && arrived) {
+    if (playAt >= _track.last.$1 &&
+        dh.abs() < 0.05 &&
+        dd.abs() < 0.002 &&
+        arrived) {
       _settled = true;
     }
     final double h = _heading! * math.pi / 180;
@@ -343,7 +351,12 @@ class DriverCamera {
     if (!done) {
       // The vehicle is at the centre there, whatever the view.
       vehicleOnScreen.value = 0.5;
-      controller.jumpTo(followCamera(s.copyWith(heading: _heading), pitch: math.min(g.pitch, 58)));
+      controller.jumpTo(
+        followCamera(
+          s.copyWith(heading: _heading),
+          pitch: math.min(g.pitch, 58),
+        ),
+      );
     }
   }
 }
@@ -363,21 +376,29 @@ class VehicleOverlay extends StatelessWidget {
         builder: (BuildContext context, bool following, _) {
           if (!following) return const SizedBox.shrink();
           return LayoutBuilder(
-            builder: (BuildContext context, BoxConstraints c) => ListenableBuilder(
-              listenable: Listenable.merge(<Listenable>[camera.vehicleOnScreen, camera.markerTurn]),
-              builder: (BuildContext context, _) => Stack(
-                children: <Widget>[
-                  Positioned(
-                    left: (c.maxWidth - size) / 2,
-                    top: c.maxHeight * camera.vehicleOnScreen.value - size / 2,
-                    child: Transform.rotate(
-                      angle: camera.markerTurn.value * math.pi / 180,
-                      child: RepaintBoundary(child: VehicleMarker(size: size)),
-                    ),
+            builder: (BuildContext context, BoxConstraints c) =>
+                ListenableBuilder(
+                  listenable: Listenable.merge(<Listenable>[
+                    camera.vehicleOnScreen,
+                    camera.markerTurn,
+                  ]),
+                  builder: (BuildContext context, _) => Stack(
+                    children: <Widget>[
+                      Positioned(
+                        left: (c.maxWidth - size) / 2,
+                        top:
+                            c.maxHeight * camera.vehicleOnScreen.value -
+                            size / 2,
+                        child: Transform.rotate(
+                          angle: camera.markerTurn.value * math.pi / 180,
+                          child: RepaintBoundary(
+                            child: VehicleMarker(size: size),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                ],
-              ),
-            ),
+                ),
           );
         },
       ),
@@ -495,6 +516,7 @@ Future<String> _makeDrivingStyle(String baseUrl, MapTheme? theme) async {
       }
     }
 
+    usePlateauBuildings(style);
     if (theme != null) applyTheme(style, theme);
     addRouteLayers(style, font: font);
 

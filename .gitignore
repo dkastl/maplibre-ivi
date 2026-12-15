@@ -10,3 +10,8 @@ build/
 .vscode/
 *.swp
 .DS_Store
+
+# PLATEAU downloads and build output
+demo/plateau/cache/
+demo/plateau/out/
+__pycache__/
