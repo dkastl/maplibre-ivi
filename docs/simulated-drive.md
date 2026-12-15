@@ -363,6 +363,10 @@ style and theme, written to a new temporary file with its relative URLs made
 absolute, and loaded from there; if the style cannot be fetched within 10
 seconds, the original is used.
 
+In Japan, the 3D buildings can come from PLATEAU instead of OpenStreetMap:
+measured heights and roof shapes, for the area around the route. See
+[PLATEAU buildings](plateau.md).
+
 ### Themes
 
 Three themes, made from one light OpenMapTiles style in

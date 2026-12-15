@@ -18,6 +18,7 @@ import 'package:maplibre_ivi_vehicle/maplibre_ivi_vehicle.dart';
 
 import 'cluster.dart';
 import 'drive.dart';
+import 'plateau.dart';
 import 'themes.dart';
 
 const String _style = String.fromEnvironment(
@@ -362,12 +363,12 @@ class _MapPageState extends State<MapPage> {
                     ),
                   ),
                 ),
-                const Positioned(
+                Positioned(
                   right: 8,
                   bottom: 4,
                   child: Text(
-                    '© OpenFreeMap © OpenStreetMap contributors',
-                    style: TextStyle(fontSize: 11, color: Colors.black54),
+                    mapAttribution,
+                    style: const TextStyle(fontSize: 11, color: Colors.black54),
                   ),
                 ),
               ],

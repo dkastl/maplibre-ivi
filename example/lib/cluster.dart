@@ -19,6 +19,7 @@ import 'package:maplibre_ivi_vehicle/maplibre_ivi_vehicle.dart';
 
 import 'cluster_info.dart';
 import 'drive.dart';
+import 'plateau.dart';
 import 'route_view.dart';
 import 'themes.dart';
 
@@ -448,6 +449,21 @@ class _ClusterPageState extends State<ClusterPage> {
           right: 0,
           bottom: 28,
           child: Center(child: FollowButton(camera: _camera)),
+        ),
+        // Map data credit, small, under the follow button.
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 6,
+          child: Center(
+            child: Text(
+              mapAttribution,
+              style: TextStyle(
+                fontSize: 11,
+                color: _dim.withValues(alpha: 0.7),
+              ),
+            ),
+          ),
         ),
         Positioned(
           right: 28,

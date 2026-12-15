@@ -19,6 +19,7 @@ import 'package:flutter/services.dart';
 import 'package:maplibre_ivi/maplibre_ivi.dart';
 import 'package:maplibre_ivi_vehicle/maplibre_ivi_vehicle.dart';
 
+import 'plateau.dart';
 import 'route_view.dart';
 import 'themes.dart';
 
@@ -450,6 +451,7 @@ Future<String> _makeDrivingStyle(String baseUrl, MapTheme? theme) async {
       }
     }
 
+    usePlateauBuildings(style);
     if (theme != null) applyTheme(style, theme);
     addRouteLayers(style, font: font);
 
