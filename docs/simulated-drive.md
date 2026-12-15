@@ -194,9 +194,9 @@ draws the names with the style's own glyphs.
 
 ### The route file
 
-A GeoJSON FeatureCollection: the first LineString is the route (a loop,
-drawn in the driving direction), and each Point with `"kind": "stop"` is a
-stop, at its sign:
+A GeoJSON FeatureCollection: the first LineString is the route (drawn in
+the driving direction), and each Point with `"kind": "stop"` is a stop, at
+its sign:
 
 ```json
 {
@@ -208,6 +208,14 @@ stop, at its sign:
 
 `name_en` is optional. A stop more than 40 m from the route is refused.
 The simulation, the feeder and the cluster all read the same file.
+
+A route whose end is within 20 m of its start is a loop: the vehicle goes
+round and round, and something always comes next. Any other line is an open
+route, such as a bus trip from its first stop to its last. The cluster
+shows it the same way up to its end: the next turn and the next stop until
+the last one, then nothing, and past the end no line. The simulated drive
+needs a loop, since its car goes round and round; the feeder refuses an
+open route.
 
 ### The route from another app
 
@@ -238,8 +246,9 @@ When the cluster reads the vehicle over KUKSA, it also follows this signal:
   one. A databroker without the overlay refuses the subscription; the
   cluster logs that once, keeps its route and tries again every 2 s.
 - **A route:** the cluster switches to it at once, without a restart: the
-  line, the stops, the panel and the camera follow the new route. A route
-  that cannot be read is logged and ignored; the one shown stays.
+  line, the stops, the panel and the camera follow the new route. It may
+  be a loop or an open route (see [the route file](#the-route-file)). A
+  route that cannot be read is logged and ignored; the one shown stays.
 - **An empty string:** no route; the cluster shows no line, stops or panel.
 
 `tools/set-route.sh` sets a route from a file (`--route file.geojson`) or

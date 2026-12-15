@@ -44,8 +44,9 @@ class RouteProgress {
   final bool atStop;
 }
 
-/// Follows a vehicle along a [DriveRoute] (a loop): matches each position
-/// to the route and finds the next turn and the next stop.
+/// Follows a vehicle along a [DriveRoute]: matches each position to the
+/// route and finds the next turn and the next stop. Round a loop something
+/// always comes next; at the end of an open route nothing does.
 class RouteGuide {
   RouteGuide(this.route) : turns = route.line.findTurns();
 
@@ -88,8 +89,10 @@ class RouteGuide {
       (int, double)? best;
       int i = 0;
       for (final double at in places) {
-        final double d = (at - m.along + passed) % length - passed;
-        if (best == null || d < best.$2) best = (i, d);
+        final double d = _line.loop
+            ? (at - m.along + passed) % length - passed
+            : at - m.along;
+        if (d >= -passed && (best == null || d < best.$2)) best = (i, d);
         i++;
       }
       return best;

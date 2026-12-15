@@ -222,7 +222,7 @@ class _ClusterPageState extends State<ClusterPage> {
       final DriveRoute route = DriveRoute.fromGeoJson(geojson);
       debugPrint(
         'route set over KUKSA: ${(route.line.length / 1000).toStringAsFixed(1)}'
-        ' km, ${route.stops.length} stops',
+        ' km, ${route.loop ? 'a loop' : 'open'}, ${route.stops.length} stops',
       );
       _useRoute(route);
     } on Object catch (e) {

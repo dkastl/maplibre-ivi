@@ -40,9 +40,11 @@ class RouteMatch {
   final double distance;
 }
 
-/// A route as a line in metres east and north of its first point.
+/// A route as a line in metres east and north of its first point: a loop
+/// (the end meets the start, and distances wrap round) or an open line
+/// from a first to a last place.
 class RouteLine {
-  RouteLine(List<(double, double)> points)
+  RouteLine(List<(double, double)> points, {this.loop = true})
     : _lat0 = points.first.$1,
       _lon0 = points.first.$2,
       _mPerDegLon = 111320 * math.cos(points.first.$1 * math.pi / 180) {
@@ -55,6 +57,10 @@ class RouteLine {
     }
     length = cum.last;
   }
+
+  /// Whether the line is a loop. On an open line, distances stop at its
+  /// ends, and nothing lies beyond them.
+  final bool loop;
 
   static const double _mPerDegLat = 111320;
   final double _lat0, _lon0, _mPerDegLon;
@@ -73,9 +79,15 @@ class RouteLine {
   (double, double) toLatLon(double x, double y) =>
       (_lat0 + y / _mPerDegLat, _lon0 + x / _mPerDegLon);
 
-  /// Point at distance [s], metres (wraps around a loop).
+  /// Metres from [from] forward to [to]: round a loop always 0 or more; on
+  /// an open line negative when [to] lies behind.
+  double forward(double from, double to) =>
+      loop ? (to - from) % length : to - from;
+
+  /// Point at distance [s], metres (wraps around a loop; on an open line
+  /// held at its ends).
   (double, double) pointAt(double s) {
-    s = s % length;
+    s = loop ? s % length : s.clamp(0.0, length);
     int lo = 0, hi = cum.length - 1;
     while (hi - lo > 1) {
       final int mid = (lo + hi) >> 1;
@@ -95,15 +107,25 @@ class RouteLine {
 
   /// Compass heading in radians (clockwise from north) from s - half to
   /// s + half.
+  /// Near the ends of an open line the stretch moves inside the line.
   double headingAt(double s, [double half = 6]) {
-    final (double x0, double y0) = pointAt(s - half);
-    final (double x1, double y1) = pointAt(s + half);
+    double a = s - half, b = s + half;
+    if (!loop) {
+      a = a.clamp(0.0, math.max(0.0, length - 2 * half));
+      b = math.min(a + 2 * half, length);
+    }
+    final (double x0, double y0) = pointAt(a);
+    final (double x1, double y1) = pointAt(b);
     return math.atan2(x1 - x0, y1 - y0);
   }
 
-  /// The line from [from] to [to] metres (wrapping around a loop), as
-  /// latitude and longitude.
+  /// The line from [from] to [to] metres (wrapping around a loop; cut at
+  /// the ends of an open line), as latitude and longitude.
   List<(double, double)> slice(double from, double to) {
+    if (!loop) {
+      from = from.clamp(0.0, length);
+      to = to.clamp(0.0, length);
+    }
     final List<(double, double)> out = <(double, double)>[
       toLatLon(pointAt(from).$1, pointAt(from).$2),
     ];
@@ -147,9 +169,10 @@ class RouteLine {
       }
       final double along = cum[i] + math.sqrt(len2) * t;
       if (near != null) {
-        // Metres ahead of the last place, round the loop.
-        double ahead = (along - near) % length;
-        if (ahead > length - 30) ahead -= length; // a little back is fine
+        // Metres ahead of the last place (round a loop).
+        double ahead = forward(near, along);
+        if (loop && ahead > length - 30)
+          ahead -= length; // a little back is fine
         if (ahead < -30 || ahead > 300) score += 60;
       }
       if (score < bestScore) {
