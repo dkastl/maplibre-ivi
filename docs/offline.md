@@ -9,12 +9,19 @@ low zoom, so the view beyond the area isn't empty.
 
 Without the folder, the demo loads the map online, as before.
 
+![Shinjuku by day, rendered with no network](images/offline-shinjuku-day.png)
+
+*Rendered by MapLibre Native (GLFW app, CPU rendering) in a container with
+no network, from the data folder only. Buildings: 「3D都市モデル（Project
+PLATEAU）千代田区・中央区・港区・新宿区・文京区・台東区・江東区・品川区・目黒区・渋谷区・中野区・豊島区・北区・荒川区・板橋区（2025年度）」（国土交通省）を加工して作成.
+Map data © OpenStreetMap contributors, © OpenMapTiles.*
+
 ## Prepare the data
 
 Do this once, on a machine with internet. You need Python 3,
 [uv](https://docs.astral.sh/uv/), Java 21 or later and
 [tippecanoe](https://github.com/felt/tippecanoe) (2.17 or later, with
-`tile-join`), and about 16 GB of free disk space.
+`tile-join`), and about 13 GB of free disk space.
 
 ```sh
 demo/offline/build.sh
@@ -34,7 +41,7 @@ What it does:
    needs another online source, is left out.
 2. **Vector tiles**: [Planetiler](https://github.com/onthegomap/planetiler)
    with its OpenMapTiles profile, from Geofabrik's Kantō extract (about
-   400 MB) and Planetiler's water and Natural Earth data. Two runs: the
+   520 MB) and Planetiler's water and Natural Earth data (about 60 MB). Two runs: the
    whole region up to zoom 11, and the Yamanote area from zoom 12 to 14
    (MapLibre overzooms 14). `tile-join` puts them into
    `openmaptiles.pmtiles`.
@@ -48,8 +55,8 @@ running it again only rebuilds. Neither they nor the folder are in git.
 | In the folder | Size |
 | --- | --- |
 | `fonts/` | about 100 MB |
-| `openmaptiles.pmtiles` | (filled in when built) |
-| `plateau-buildings.pmtiles` | (filled in when built) |
+| `openmaptiles.pmtiles` | about 25 MB |
+| `plateau-buildings.pmtiles` | about 60 MB (about 430,000 buildings) |
 | `style.json`, `sprites/`, `README.md` | under 1 MB |
 
 ## Use it
@@ -69,8 +76,11 @@ in the app's environment. Then:
 - the map credit names OpenMapTiles and OpenStreetMap, and PLATEAU with
   the wards the folder was built from.
 
-Outside the area there is only the low-zoom map: close up, the streets end
-at the edge.
+Outside the area there is only the low-zoom map. Close up, the map ends at
+the edge of the area; towards the horizon the region's low-zoom map shows
+again:
+
+![The northern edge of the area at Ikebukuro](images/offline-ikebukuro-edge.png)
 
 ## Licences
 

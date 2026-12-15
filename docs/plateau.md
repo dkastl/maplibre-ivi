@@ -54,7 +54,13 @@ demo/plateau/build.sh
    properties OpenMapTiles uses, in metres above the building's lowest
    point.
 3. tippecanoe writes `demo/plateau/out/plateau-buildings.pmtiles`, layer
-   `building`, zoom 13 to 16, every building at every zoom.
+   `building`, zoom 13 to 16.
+
+`--bbox WEST,SOUTH,EAST,NORTH` fetches every mesh covering a box instead;
+the [offline data](offline.md) uses it for the area inside the Yamanote
+line. For a large area, tiles at zoom 13 and 14 leave out the smallest
+buildings where a tile would grow past 500 kB; from zoom 15 every building
+is there.
 
 By default it fetches the nine meshes around the
 [Imperial Palace loop](simulated-drive.md#the-route-and-the-drive):

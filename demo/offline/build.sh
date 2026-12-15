@@ -7,9 +7,9 @@
 #
 # Needs python3, uv, java 21 or later and tippecanoe (with tile-join).
 # Default DATA_DIR: demo/offline/out/maplibre-ivi-data.
-# Downloads, once: Planetiler, the Geofabrik Kantō extract and Planetiler's
-# water and Natural Earth data (together about 2 GB), and the PLATEAU
-# building files for the area (about 11 GB). They stay in the caches.
+# Downloads, once: Planetiler (90 MB), the Geofabrik Kantō extract (about
+# 520 MB), Planetiler's water and Natural Earth data (about 60 MB), and the
+# PLATEAU building files for the area (about 11 GB). They stay in the caches.
 #
 # Copyright (c) 2026, the maplibre-ivi contributors. BSD-2-Clause.
 set -eu
@@ -40,7 +40,7 @@ if [ ! -f planetiler.jar ]; then
 fi
 planetiler() {
   java -Xmx4g -jar planetiler.jar --download --area=kanto \
-    --download_dir=sources --tmpdir=tmp --force "$@"
+    --download-dir=sources --tmpdir=tmp --force "$@"
 }
 planetiler --maxzoom="$REGION_MAXZOOM" --output=region.pmtiles
 planetiler --bounds="$AREA" --minzoom=$((REGION_MAXZOOM + 1)) --maxzoom=14 \

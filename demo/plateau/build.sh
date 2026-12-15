@@ -31,8 +31,10 @@ print("「3D都市モデル（Project PLATEAU）" + "・".join(wards.values())
 ' "$cache/sources.json")
 
 # z13: the driving style shows 3D buildings from there. z16 is detailed
-# enough; MapLibre overzooms it. Keep every building at every zoom: the
-# area is small and buildings popping in at a steep pitch look wrong.
+# enough; MapLibre overzooms it. Tiles stay under tippecanoe's 500 kB by
+# leaving out the smallest buildings where needed: for a large area at
+# z13-14 only, which are drawn far from the camera. Up close, every
+# building is there.
 # Relative paths: tippecanoe records its command line in the metadata.
 cd "$here"
 tippecanoe --force --quiet \
@@ -41,7 +43,7 @@ tippecanoe --force --quiet \
   --name "PLATEAU buildings (maplibre-ivi demo)" \
   --attribution "$attribution" \
   --minimum-zoom 13 --maximum-zoom 16 \
-  --no-feature-limit --no-tile-size-limit \
+  --drop-smallest-as-needed \
   --no-tiny-polygon-reduction \
   out/buildings.geojsonl
 
