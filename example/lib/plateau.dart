@@ -7,7 +7,9 @@
 /// as `pmtiles://file:///path/to/plateau-buildings.pmtiles`. Empty: none.
 const String plateauTiles = String.fromEnvironment('PLATEAU_TILES_URL');
 
-/// Credit for the map data, for the corner of the map.
+/// Credit for the map data, for the corner of the map. With PLATEAU tiles
+/// set it names PLATEAU too, also on maps that don't draw them (the normal
+/// demo before driving): simpler, and crediting too much does no harm.
 String get mapAttribution => <String>[
   '© OpenFreeMap © OpenStreetMap contributors',
   if (plateauTiles.isNotEmpty) plateauAttribution,
@@ -16,7 +18,7 @@ String get mapAttribution => <String>[
 /// The PLATEAU site policy asks to name the source and to say the data was
 /// processed. The wards are those of the meshes demo/plateau fetches.
 const String plateauAttribution =
-    '3D都市モデル（Project PLATEAU）千代田区・中央区・港区（2025年度）'
+    '「3D都市モデル（Project PLATEAU）千代田区・中央区・港区（2025年度）」'
     '（国土交通省）を加工して作成';
 
 /// Puts the PLATEAU buildings in [style] in place of the OpenMapTiles 3D

@@ -17,14 +17,8 @@ mkdir -p "$out"
 
 python3 -I "$here/fetch.py" --cache "$cache" "$@"
 
-# Only the files of the meshes asked for (all in sources.json).
-files=$(python3 -I -c '
-import json, sys
-for f in json.load(open(sys.argv[1])): print(sys.argv[2] + "/" + f["file"])
-' "$cache/sources.json" "$cache")
-
-# shellcheck disable=SC2086 # one path per word, no spaces in them
-uv run --quiet "$here/convert.py" $files -o "$out/buildings.geojsonl"
+uv run --quiet "$here/convert.py" --sources "$cache/sources.json" \
+  -o "$out/buildings.geojsonl"
 
 attribution=$(python3 -I -c '
 import json, sys
@@ -32,8 +26,8 @@ fs = json.load(open(sys.argv[1]))
 wards = dict(sorted({c: w for f in fs
                      for c, w in zip(f["cityCodes"], f["cities"])}.items()))
 years = sorted({str(f["year"]) for f in fs})
-print("3D都市モデル（Project PLATEAU）" + "・".join(wards.values())
-      + "（" + "・".join(years) + "年度）（国土交通省）を加工して作成")
+print("「3D都市モデル（Project PLATEAU）" + "・".join(wards.values())
+      + "（" + "・".join(years) + "年度）」（国土交通省）を加工して作成")
 ' "$cache/sources.json")
 
 # z13: the driving style shows 3D buildings from there. z16 is detailed

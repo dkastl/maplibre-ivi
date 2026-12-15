@@ -118,7 +118,8 @@ def main() -> int:
 
     args.cache.mkdir(parents=True, exist_ok=True)
     for f in files:
-        f["file"] = Path(f["url"]).name
+        # The same file name comes in every city's dataset: prefix the city.
+        f["file"] = f"{f['cityCodes'][0]}_{Path(f['url']).name}"
         f["fileSize"] = download(f["url"], args.cache / f["file"])
     (args.cache / "sources.json").write_text(
         json.dumps(files, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

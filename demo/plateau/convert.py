@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # /// script
 # requires-python = ">=3.10"
-# dependencies = ["shapely>=2"]
+# dependencies = ["numpy", "shapely>=2"]
 # ///
 """Turn PLATEAU building CityGML into GeoJSON blocks for fill-extrusion.
 
@@ -18,7 +18,8 @@ Heights are metres above the building's lowest point. They go into the same
 properties OpenMapTiles uses (render_height, render_min_height), so a style's
 building layer works on these tiles unchanged.
 
-    uv run demo/plateau/convert.py demo/plateau/cache/*.gml -o out/buildings.geojsonl
+    uv run demo/plateau/convert.py --sources demo/plateau/cache/sources.json \
+        -o demo/plateau/out/buildings.geojsonl
 
 Output: one GeoJSON feature per line (for tippecanoe).
 
@@ -131,14 +132,15 @@ def blocks(building: ET.Element, step: float) -> tuple[int, list[tuple[object, f
         faces = roof_faces(building, lod)
         if not faces:
             continue
-        # A flat face keeps its height. A sloped one is cut into bands
-        # [step] m high, each a block at its upper edge: steps, not a box.
+        # A flat face keeps its height (to 0.1 m, so equal heights merge).
+        # A sloped one is cut into bands [step] m high, each a block at its
+        # upper edge: steps, not a box.
         by_height: dict[float, list] = defaultdict(list)
         for poly, pts in faces:
             zs = [z for *_, z in pts]
             lo, hi = min(zs) - ground, max(zs) - ground
             if hi - lo <= step:
-                by_height[_snap(hi, step)].append(poly)
+                by_height[round(hi, 1)].append(poly)
                 continue
             for band, h in _bands(poly, pts, ground, step):
                 by_height[h].append(band)
@@ -156,26 +158,26 @@ def blocks(building: ET.Element, step: float) -> tuple[int, list[tuple[object, f
     solid = building.find(".//bldg:lod1Solid", NS)
     if solid is not None:
         rs = rings(solid)
-        top = max(z for r in rs for _, _, z in r) - ground
+        # The solid's own bottom: its heights are rounded to 0.1 m, so they
+        # need not match the LOD2 ground exactly.
+        bottom = min(z for r in rs for _, _, z in r)
+        top = max(z for r in rs for _, _, z in r) - bottom
         low = [r for r in rs if max(z for *_, z in r) - min(z for *_, z in r) < 0.01
-               and abs(r[0][2] - ground) < 0.01]
+               and abs(r[0][2] - bottom) < 0.01]
         if low and top > 0:
             return 1, [(Polygon([(x, y) for x, y, _ in low[0]]).buffer(0), top)]
 
-    # LOD0: outline and measured height.
+    # LOD0: outline and measured height (-9999 means unknown).
     h = building.findtext("bldg:measuredHeight", namespaces=NS)
+    if not h or float(h) <= 0:
+        return 0, []
     for tag in ("lod0RoofEdge", "lod0FootPrint"):
         el = building.find(f"bldg:{tag}", NS)
-        if el is not None and h:
+        if el is not None:
             rs = rings(el)
             if rs:
                 return 0, [(Polygon([(x, y) for x, y, _ in rs[0]]).buffer(0), float(h))]
     return 0, []
-
-
-def _snap(h: float, step: float) -> float:
-    """[h] to the nearest [step], rounded so equal heights are equal keys."""
-    return round(round(h / step) * step, 2)
 
 
 def _bands(poly, pts, ground: float, step: float):
@@ -191,7 +193,7 @@ def _bands(poly, pts, ground: float, step: float):
     (a, b, c), *_ = np.linalg.lstsq(np.c_[x, y, np.ones_like(x)], z, rcond=None)
     g2 = a * a + b * b
     if g2 == 0:
-        yield poly, _snap(z.max(), step)
+        yield poly, round(float(z.max()), 1)
         return
     cx, cy = poly.centroid.x, poly.centroid.y
     zc = a * cx + b * cy + c
@@ -209,19 +211,28 @@ def _bands(poly, pts, ground: float, step: float):
                          (x1 + dx, y1 + dy), (x1 - dx, y1 - dy)])
         band = poly.intersection(strip)
         if not band.is_empty and band.area > 0:
-            yield band, min(round(level + step, 2), _snap(z.max(), step))
+            yield band, min(round(level + step, 2), round(float(z.max()), 1))
         level += step
 
 
 def convert(path: Path, out, step: float, stats: dict) -> None:
-    for _, elem in ET.iterparse(path, events=("end",)):
+    root = None
+    for event, elem in ET.iterparse(path, events=("start", "end")):
+        if root is None:
+            root = elem
+        if event != "end":
+            continue
         if elem.tag != CITY_OBJECT_MEMBER:
+            # Textures (appearanceMember) and the like: drop them when done.
+            if elem.tag.endswith("appearanceMember"):
+                root.clear()
             continue
         building = elem.find("bldg:Building", NS)
         if building is not None:
             bid = building.get(GML_ID, "")
             lod, parts = blocks(building, step)
-            stats[lod] = stats.get(lod, 0) + 1
+            key = f"LOD{lod}" if parts else "none"
+            stats[key] = stats.get(key, 0) + 1
             for geom, h in parts:
                 for p in polygons(geom):
                     out.write(json.dumps({
@@ -234,25 +245,33 @@ def convert(path: Path, out, step: float, stats: dict) -> None:
                         },
                         "geometry": mapping(p.simplify(0.0000005)),
                     }, separators=(",", ":")) + "\n")
-        elem.clear()
+        # Done with this building: free it and the root's hold on it.
+        root.clear()
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("gml", nargs="+", type=Path)
+    ap.add_argument("gml", nargs="*", type=Path)
+    ap.add_argument("--sources", type=Path,
+                    help="sources.json from fetch.py: convert the files it lists")
     ap.add_argument("-o", "--output", type=Path, required=True)
     ap.add_argument("--step", type=float, default=1.0,
                     help="height step in metres for merging faces (default 1)")
     args = ap.parse_args()
+    if args.sources:
+        files = json.loads(args.sources.read_text(encoding="utf-8"))
+        args.gml += [args.sources.parent / f["file"] for f in files]
+    if not args.gml:
+        ap.error("no GML files: give them or --sources")
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    stats: dict[int, int] = {}
+    stats: dict[str, int] = {}
     with open(args.output, "w", encoding="utf-8") as out:
         for path in args.gml:
             print(f"{path.name}", file=sys.stderr, flush=True)
             convert(path, out, args.step, stats)
     print("buildings by LOD used: " + ", ".join(
-        f"LOD{k} {v}" for k, v in sorted(stats.items())), file=sys.stderr)
+        f"{k} {v}" for k, v in sorted(stats.items())), file=sys.stderr)
     return 0
 
 
