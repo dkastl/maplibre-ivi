@@ -64,16 +64,26 @@ Future<void> main(List<String> args) async {
   if (routePath == null) _usage();
   if (rate <= 0 || rate > 100) _usage();
 
-  final DriveRoute route = DriveRoute.fromGeoJson(
-    File(routePath).readAsStringSync(),
-  );
-  final RouteDrive drive = mode.drive(
-    route,
-    electric: electric,
-    hazardAtStops: hazard,
-    tick: Duration(microseconds: (1e6 / rate).round()),
-    timeScale: timeScale,
-  );
+  final RouteDrive drive;
+  try {
+    final DriveRoute route = DriveRoute.fromGeoJson(
+      File(routePath).readAsStringSync(),
+    );
+    drive = mode.drive(
+      route,
+      electric: electric,
+      hazardAtStops: hazard,
+      tick: Duration(microseconds: (1e6 / rate).round()),
+      timeScale: timeScale,
+    );
+  } on FileSystemException catch (e) {
+    stderr.writeln('cannot read the route: ${e.message}: ${e.path}');
+    exit(66);
+  } on Object catch (e) {
+    // An open route, for one: the simulated car goes round and round.
+    stderr.writeln('not a route the feeder can drive: $e');
+    exit(65);
+  }
   if (!force) {
     final bool? written = await kuksaPositionIsWritten(address);
     if (written ?? false) {

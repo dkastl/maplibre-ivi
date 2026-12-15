@@ -232,11 +232,13 @@ void main() {
     expect(s.batteryCharge, isNull);
   });
 
-  test('an open route is refused', () {
-    expect(
-      () => DriveRoute(<(double, double)>[(35.68, 139.76), (35.69, 139.77)]),
-      throwsArgumentError,
-    );
+  test('the simulated drive refuses an open route', () {
+    final DriveRoute open = DriveRoute(<(double, double)>[
+      (35.68, 139.76),
+      (35.69, 139.77),
+    ]);
+    expect(open.loop, isFalse);
+    expect(() => RouteDrive(open), throwsArgumentError);
   });
 
   test('KUKSA addresses', () {

@@ -244,11 +244,13 @@ class RouteView {
     _sentGeneration = controller.generation;
   }
 
-  /// Metres from [from] forward to [to] round the loop; a small step back
-  /// (position jitter while standing) counts as none.
+  /// How far the vehicle moved from [from] to [to], metres. Round a loop
+  /// a small step back (position jitter while standing) counts as none.
   double _ahead(double to, double from) {
-    final double d = (to - from) % route.line.length;
-    return d > route.line.length - 50 ? 0 : d;
+    final RouteLine line = route.line;
+    if (!line.loop) return (to - from).abs();
+    final double d = line.forward(from, to);
+    return d > line.length - 50 ? 0 : d;
   }
 
   bool _send(String source, Map<String, dynamic> data) =>
@@ -268,8 +270,9 @@ class RouteView {
     ]);
   }
 
-  /// The stops from [next] on round the loop, as far as [ahead] beyond it,
-  /// the next one marked; the ones just passed are left out.
+  /// The stops from [next] on (round a loop, up to the last stop of an
+  /// open route), as far as [ahead] beyond it, the next one marked; the
+  /// ones just passed are left out.
   Map<String, dynamic> _stopsData(
     int? next, {
     required bool name,
@@ -280,8 +283,9 @@ class RouteView {
     final List<RouteStop> stops = route.stops;
     final double from = stops[next].along;
     for (int j = 0; j < stops.length; j++) {
+      if (!route.loop && next + j >= stops.length) break;
       final RouteStop s = stops[(next + j) % stops.length];
-      if (j > 0 && (s.along - from) % route.line.length > ahead) break;
+      if (j > 0 && route.line.forward(from, s.along) > ahead) break;
       features.addAll(
         _stopFeatures(
           s,

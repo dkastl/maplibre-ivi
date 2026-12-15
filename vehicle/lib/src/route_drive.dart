@@ -47,29 +47,38 @@ class RouteStop {
   final double offset;
 }
 
-/// A route as a line of (latitude, longitude) points, a closed loop, with
-/// the stops along it.
+/// A route as a line of (latitude, longitude) points, with the stops along
+/// it: a loop or an open line, such as a trip from its first stop to its
+/// last. Without [loop] given, a line whose end is within 20 m of its start
+/// is a loop.
 class DriveRoute {
-  DriveRoute(List<(double, double)> points, {List<StopPoint> stops = const []})
-    : _points = _closeLoop(points) {
+  DriveRoute(
+    List<(double, double)> points, {
+    List<StopPoint> stops = const [],
+    bool? loop,
+  }) : loop = loop ?? _endMeetsStart(points),
+       _points = (loop ?? _endMeetsStart(points))
+           ? _closeLoop(points)
+           : points {
     if (points.length < 2) {
       throw ArgumentError('a route needs at least two points');
     }
-    // The drive loops: the end must meet the start, or the car would jump.
-    final (double lat0, double lon0) = points.first;
-    final (double lat1, double lon1) = points.last;
-    final double dy = (lat1 - lat0) * 111320;
-    final double dx = (lon1 - lon0) * 111320 * math.cos(lat0 * math.pi / 180);
-    if (dx * dx + dy * dy > 20 * 20) {
+    if (this.loop && !_endMeetsStart(points)) {
       throw ArgumentError(
-        'a route must be a loop: its end is more than 20 m '
-        'from its start',
+        'a loop must end within 20 m of its start, or the vehicle would '
+        'jump the gap',
       );
     }
-    line = RouteLine(_points);
+    line = RouteLine(_points, loop: this.loop);
+    if (line.length == 0) {
+      throw ArgumentError('a route needs points apart from each other');
+    }
     this.stops = <RouteStop>[for (final StopPoint p in stops) _place(p)]
       ..sort((RouteStop a, RouteStop b) => a.along.compareTo(b.along));
   }
+
+  /// Whether the route is a loop; see [RouteLine.loop].
+  final bool loop;
 
   /// The route in metres.
   late final RouteLine line;
@@ -103,6 +112,8 @@ class DriveRoute {
   /// Reads the first LineString of a GeoJSON FeatureCollection, Feature or
   /// geometry, and the stops of a FeatureCollection: its Point features
   /// with the property "kind": "stop", a "name" and optionally "name_en".
+  /// The line's Feature may say whether it is a loop: "loop": true or
+  /// false; without it, the 20 m rule decides (see [DriveRoute]).
   factory DriveRoute.fromGeoJson(String text) {
     Object? node = jsonDecode(text);
     final List<StopPoint> stops = <StopPoint>[];
@@ -128,16 +139,21 @@ class DriveRoute {
         orElse: () => throw const FormatException('no LineString in GeoJSON'),
       );
     }
+    bool? loop;
     while (node is Map<String, dynamic>) {
       switch (node['type']) {
         case 'Feature':
+          final dynamic props = node['properties'];
+          if (props is Map<String, dynamic> && props['loop'] is bool) {
+            loop = props['loop'] as bool;
+          }
           node = node['geometry'];
         case 'LineString':
           final List<(double, double)> points = <(double, double)>[
             for (final dynamic c in node['coordinates'] as List<dynamic>)
               ((c[1] as num).toDouble(), (c[0] as num).toDouble()),
           ];
-          return DriveRoute(points, stops: stops);
+          return DriveRoute(points, stops: stops, loop: loop);
         default:
           throw FormatException('no LineString in GeoJSON: ${node['type']}');
       }
@@ -147,7 +163,17 @@ class DriveRoute {
 
   final List<(double, double)> _points;
 
-  /// Ends the line exactly at its start, so the car doesn't jump the gap.
+  /// Whether the line's end is within 20 m of its start.
+  static bool _endMeetsStart(List<(double, double)> p) {
+    if (p.length < 2) return false;
+    final (double lat0, double lon0) = p.first;
+    final (double lat1, double lon1) = p.last;
+    final double dy = (lat1 - lat0) * 111320;
+    final double dx = (lon1 - lon0) * 111320 * math.cos(lat0 * math.pi / 180);
+    return dx * dx + dy * dy <= 20 * 20;
+  }
+
+  /// Ends a loop exactly at its start, so the car doesn't jump the gap.
   static List<(double, double)> _closeLoop(List<(double, double)> p) {
     if (p.length < 2 || p.first == p.last) return p;
     return <(double, double)>[...p, p.first];
@@ -190,6 +216,14 @@ class RouteDrive implements VehicleSignals {
   }) : _requestChance = requestChance,
        _waitingChance = waitingChance,
        _random = math.Random(seed) {
+    // The drive goes round and round: on an open line the car would jump
+    // from its end back to its start.
+    if (!route.loop) {
+      throw ArgumentError(
+        'the simulated drive needs a loop: the route\'s end is more than '
+        '20 m from its start',
+      );
+    }
     _prepare();
     _newLap();
   }

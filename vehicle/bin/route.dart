@@ -53,7 +53,7 @@ Future<void> main(List<String> args) async {
     }
     stdout.writeln(
       '${(route.line.length / 1000).toStringAsFixed(1)} km, '
-      '${route.stops.length} stops',
+      '${route.loop ? 'a loop' : 'open'}, ${route.stops.length} stops',
     );
   }
   final KuksaPublisher publisher = KuksaPublisher(address);
