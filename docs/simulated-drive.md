@@ -251,7 +251,8 @@ shuttle the stops matter, not only the end.
 
 ## The camera
 
-A chase camera (`DriverCamera` in `example/lib/drive.dart`) sits 40 m behind
+In the immersive view (see [Map views](#map-views)), a chase camera
+(`DriverCamera` in `example/lib/drive.dart`) sits 40 m behind
 the car and 16 m up, looking at the road 50 m ahead, through MapLibre
 Native's free camera (`MapLibreMapController.lookAt`). It stays above the
 street the car drove along, so it doesn't swing through buildings in turns,
@@ -397,6 +398,29 @@ normal demo, the theme button in the toolbar chooses the theme for driving
 (at once while driving, else for the next drive). The
 cluster starts at night, the normal demo by day; `MAPLIBRE_IVI_THEME=day`,
 `night` or `golden` chooses the start theme.
+
+### Map views
+
+The button left of the theme button (in the normal demo, right of it in the
+toolbar) switches how the map follows the vehicle; the camera glides to the
+next view, most of the way within a second:
+
+| View | Camera | `MAPLIBRE_IVI_VIEW` |
+| --- | --- | --- |
+| Immersive | the chase camera below: low behind the car, looking far ahead | `immersive` (default) |
+| Overview | 220 m behind and 280 m up, tilted 45°: more of the area around | `overview` |
+| 2D, heading up | straight down from 700 m, turning with the vehicle | `headingUp` |
+| 2D, north up | straight down from 700 m, north at the top; the marker turns | `northUp` |
+
+All views keep following the track, closing in at turns and moving out with
+speed (the distances scale together), and pause on a gesture. A switch while
+paused follows the vehicle again. The vehicle stays centred left to right;
+in the 2D views it is in the middle of the map, since the plugin has no
+camera padding.
+The arrow turns with the vehicle where the map is flat (north up, and the
+moment of a turn before the camera follows); on the steep views it points
+up. With a native library without `lookAt`, all views fall back to the
+plain camera on the vehicle and differ only in tilt.
 
 ## Demo modes
 

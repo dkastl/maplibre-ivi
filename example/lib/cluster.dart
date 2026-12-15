@@ -19,6 +19,7 @@ import 'package:maplibre_ivi_vehicle/maplibre_ivi_vehicle.dart';
 
 import 'cluster_info.dart';
 import 'drive.dart';
+import 'map_views.dart';
 import 'plateau.dart';
 import 'route_view.dart';
 import 'themes.dart';
@@ -73,7 +74,18 @@ class ClusterPage extends StatefulWidget {
 
 class _ClusterPageState extends State<ClusterPage> {
   final MapLibreMapController _controller = MapLibreMapController();
-  late final DriverCamera _camera = DriverCamera(_controller);
+  late final DriverCamera _camera = DriverCamera(_controller, view: _view);
+
+  /// How the map follows the vehicle (issue #52).
+  MapView _view = MapView.fromEnvironment(MapView.immersive);
+
+  void _nextView() {
+    setState(() => _view = _view.next);
+    _camera.view = _view;
+    // Back to following: a switch while the map was moved by hand.
+    if (!_camera.following.value) _camera.resume();
+  }
+
   VehicleSignals? _signals;
   StreamSubscription<VehicleState>? _sub;
   RouteGuide? _guide;
@@ -463,6 +475,17 @@ class _ClusterPageState extends State<ClusterPage> {
                 color: _dim.withValues(alpha: 0.7),
               ),
             ),
+          ),
+        ),
+        Positioned(
+          right: 84,
+          bottom: 24,
+          child: IconButton(
+            tooltip: 'Map view: ${_view.label}; tap for ${_view.next.label}',
+            onPressed: _nextView,
+            iconSize: 40,
+            color: _dim,
+            icon: Icon(_view.icon),
           ),
         ),
         Positioned(
