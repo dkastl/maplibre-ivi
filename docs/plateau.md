@@ -7,6 +7,16 @@ publishes open 3D city models with measured heights and, in the city centres,
 roof shapes (LOD2). `demo/plateau/` turns them into vector tiles for the area
 of the demo route, and the app can draw those instead.
 
+![Marunouchi from the Imperial Palace gardens with PLATEAU buildings](images/plateau-marunouchi-day.png)
+
+*The same view with OpenStreetMap buildings:*
+
+![Marunouchi with OpenStreetMap buildings](images/plateau-marunouchi-osm.png)
+
+![Hibiya at golden hour with PLATEAU buildings](images/plateau-hibiya-golden.png)
+
+*Buildings: 3D都市モデル（Project PLATEAU）千代田区・中央区・港区（2025年度）（国土交通省）を加工して作成. Map data © OpenStreetMap contributors, © OpenMapTiles; tiles and base style by OpenFreeMap. MapLibre Native (GLFW app, CPU rendering), pitch 70°.*
+
 ## What MapLibre Native can draw
 
 MapLibre Native draws 3D buildings only as `fill-extrusion` layers: one
