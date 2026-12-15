@@ -419,7 +419,7 @@ in the 2D views it is in the middle of the map, since the plugin has no
 camera padding.
 The arrow turns with the vehicle where the map is flat (north up, and the
 moment of a turn before the camera follows); on the steep views it points
-up. In the 2D views the route line keeps a minimum width and the stops
+up. In the 2D views (only there) the route line keeps a minimum width and the stops
 show as round markers in their colour, as the 3D signs are mere dots from
 that high. With a native library without `lookAt`, all views fall back to the
 plain camera on the vehicle and differ only in tilt.

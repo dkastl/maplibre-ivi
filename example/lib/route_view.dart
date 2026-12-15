@@ -35,24 +35,34 @@ void addRouteLayers(Map<String, dynamic> style, {List<dynamic>? font}) {
   sources[_stopsSource] = <String, dynamic>{'type': 'geojson', 'data': empty};
 
   // A width in metres on the ground, as pixels at each zoom (at Tokyo's
-  // latitude about 2 px per metre at zoom 18), but never under [minPx]:
-  // seen from high up (the 2D views) the line would be a hairline.
+  // latitude about 2 px per metre at zoom 18). On a line marked flat (the
+  // 2D views, see RouteView.flat) never under [minPx]: seen from high up it
+  // would be a hairline. The tilted views keep the plain width.
   List<dynamic> metres(double m, {double minPx = 0}) {
     final double atZoom18 = m * 2.06;
-    final double from =
-        18 + math.log(minPx / atZoom18) / math.ln2; // reaches minPx
+    final double low = atZoom18 / 256; // at zoom 10
+    final double high = atZoom18 * 64; // at zoom 24
+    // The zoom where the plain width reaches minPx; the floor only matters
+    // below it. Between 10 and 24 it is a stop of its own (on the plain
+    // curve, so the plain width stays exact); else the floor is the same
+    // at both ends.
+    final double from = 18 + math.log(minPx / atZoom18) / math.ln2;
+    dynamic floored(double plain) => <dynamic>[
+      'case',
+      <dynamic>['==', <dynamic>['get', 'flat'], true],
+      math.max(plain, minPx),
+      plain,
+    ];
+    final bool floor = minPx > 0 && m > 0;
     return <dynamic>[
       'interpolate',
       <dynamic>['exponential', 2],
       <dynamic>['zoom'],
-      if (minPx > 0 && from > 10) ...<dynamic>[
-        10,
-        minPx,
-        from,
-        minPx,
-      ] else ...<dynamic>[10, atZoom18 / 256],
+      10,
+      floor ? floored(low) : low,
+      if (floor && from > 10 && from < 24) ...<dynamic>[from, minPx],
       24,
-      atZoom18 * 64,
+      floor ? floored(high) : high,
     ];
   }
 
@@ -216,7 +226,7 @@ class RouteView {
         (along == null) != (_sentAlong == null) ||
         (along != null && _ahead(along, _sentAlong!) > 20);
     // Sent at most once per change, also if the library can't take it.
-    if (newMap || lineChanged) {
+    if (newMap || lineChanged || flat != _sentFlat) {
       _send(_aheadSource, _aheadData(along));
       _sentAlong = along;
     }
@@ -252,7 +262,7 @@ class RouteView {
       along + ahead,
     );
     return _collection(<Map<String, dynamic>>[
-      _feature(<String, dynamic>{}, 'LineString', <dynamic>[
+      _feature(<String, dynamic>{'flat': flat}, 'LineString', <dynamic>[
         for (final (double lat, double lon) in line) <double>[lon, lat],
       ]),
     ]);
