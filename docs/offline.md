@@ -56,7 +56,7 @@ running it again only rebuilds. Neither they nor the folder are in git.
 
 | In the folder | Size |
 | --- | --- |
-| `fonts/` | about 53 MB |
+| `fonts/` | about 56 MB |
 | `openmaptiles.pmtiles` | about 25 MB |
 | `plateau-buildings.pmtiles` | about 60 MB (about 430,000 buildings) |
 | `style.json`, `sprites/`, `README.md`, `plateau-attribution.txt` | under 1 MB |

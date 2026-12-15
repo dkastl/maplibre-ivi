@@ -38,7 +38,7 @@ TILES = "{data}/openmaptiles.pmtiles"
 GLYPH_RANGES = [
     (0x0000, 0x03FF),  # Latin, Latin-1, Latin Extended A/B, IPA, Greek
     (0x1E00, 0x1EFF),  # Latin Extended Additional
-    (0x2000, 0x26FF),  # punctuation, currency, arrows, shapes, symbols
+    (0x2000, 0x2FFF),  # punctuation, symbols, dingbats, CJK and Kangxi radicals
     (0x3000, 0x33FF),  # CJK symbols, hiragana, katakana, enclosed CJK
     (0x4E00, 0x9FFF),  # CJK unified ideographs
     (0xF900, 0xFAFF),  # CJK compatibility ideographs
@@ -143,7 +143,7 @@ def main() -> int:
     for stack in sorted(fontstacks(style)):
         folder = data / "fonts" / stack
         folder.mkdir(parents=True, exist_ok=True)
-        have = 0
+        have = wanted = 0
         for start in range(0, 65536, 256):
             rng = f"{start}-{start + 255}"
             dest = folder / f"{rng}.pbf"
@@ -151,12 +151,15 @@ def main() -> int:
                 if not dest.exists() or dest.stat().st_size > 0:
                     dest.write_bytes(b"")
                 continue
-            if not dest.exists():
+            wanted += 1
+            # Also an empty file: a range kept now but left out before.
+            if not dest.exists() or dest.stat().st_size == 0:
                 url = (glyphs.replace("{fontstack}", urllib.parse.quote(stack))
                        .replace("{range}", rng))
                 dest.write_bytes(get(url) or b"")
             have += dest.stat().st_size > 0
-        print(f"font {stack}: {have} of 256 ranges kept")
+        print(f"font {stack}: {have} of {wanted} kept ranges have glyphs "
+              f"(of 256)")
     style["glyphs"] = "{data}/fonts/{fontstack}/{range}.pbf"
 
     (data / "style.json").write_text(
