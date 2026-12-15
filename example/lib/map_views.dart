@@ -8,8 +8,9 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 /// Where the camera's eye sits, in metres from the vehicle: [back] behind
-/// it and [up] above the road, looking at a point [ahead] of it. The
-/// distances scale together with speed (see DriverCamera).
+/// it (ahead of it if negative) and [up] above the road, looking at a
+/// point [ahead] of it. The distances scale together with speed (see
+/// DriverCamera).
 class ViewGeometry {
   const ViewGeometry({
     required this.back,
@@ -66,12 +67,14 @@ enum MapView {
     ViewGeometry(back: 220, up: 280, ahead: 60),
   ),
 
-  /// Flat, turning with the vehicle's heading. The eye is half a metre
-  /// behind the point below it, so that the map knows which way is up.
+  /// Flat, turning with the vehicle's heading. The eye is above a point
+  /// 100 m ahead of the vehicle, so the vehicle sits low on the screen
+  /// (about 71 %) and more of the road ahead shows (issue #59); half a
+  /// metre behind that point, so that the map knows which way is up.
   headingUp(
     '2D, heading up',
     Icons.navigation,
-    ViewGeometry(back: 0.5, up: 700, ahead: 0),
+    ViewGeometry(back: -99.5, up: 700, ahead: 100),
   ),
 
   /// Flat, north at the top; the vehicle marker turns instead.

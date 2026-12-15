@@ -20,11 +20,13 @@ void main() {
     expect(g.vehicleY, inExclusiveRange(0.5, MapView.immersive.geometry.vehicleY));
   });
 
-  test('2D views: flat, the vehicle in the middle', () {
+  test('2D views: flat; heading up shows more road ahead', () {
     for (final v in [MapView.headingUp, MapView.northUp]) {
       expect(v.geometry.pitch, lessThan(0.1), reason: v.name);
-      expect(v.geometry.vehicleY, closeTo(0.5, 1e-6), reason: v.name);
     }
+    expect(MapView.headingUp.geometry.vehicleY, closeTo(0.71, 0.01));
+    // North up: ahead turns with every turn, so the vehicle stays centred.
+    expect(MapView.northUp.geometry.vehicleY, closeTo(0.5, 1e-6));
     expect(MapView.northUp.fixedNorth, isTrue);
     expect(MapView.headingUp.fixedNorth, isFalse);
   });
@@ -42,7 +44,7 @@ void main() {
 
   test('gliding: part of the way, then near enough to stop', () {
     final from = MapView.immersive.geometry;
-    final to = MapView.headingUp.geometry;
+    final to = MapView.northUp.geometry;
     final half = from.lerp(to, 0.5);
     expect(half.up, closeTo((from.up + to.up) / 2, 1e-9));
     expect(from.lerp(to, 1).near(to), isTrue);

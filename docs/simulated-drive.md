@@ -409,14 +409,14 @@ next view, most of the way within a second:
 | --- | --- | --- |
 | Immersive | the chase camera below: low behind the car, looking far ahead | `immersive` (default) |
 | Overview | 220 m behind and 280 m up, tilted 45°: more of the area around | `overview` |
-| 2D, heading up | straight down from 700 m, turning with the vehicle | `headingUp` |
+| 2D, heading up | straight down from 700 m above a point 100 m ahead, turning with the vehicle | `headingUp` |
 | 2D, north up | straight down from 700 m, north at the top; the marker turns | `northUp` |
 
 All views keep following the track, closing in at turns and moving out with
 speed (the distances scale together), and pause on a gesture. A switch while
 paused follows the vehicle again. The vehicle stays centred left to right;
-in the 2D views it is in the middle of the map, since the plugin has no
-camera padding.
+in 2D heading up it sits at about 71 % of the height, so more road ahead
+shows, and in 2D north up in the middle (there, ahead turns with every turn).
 The arrow turns with the vehicle where the map is flat (north up, and the
 moment of a turn before the camera follows); on the steep views it points
 up. In the 2D views (only there) the route line keeps a minimum width and the stops
