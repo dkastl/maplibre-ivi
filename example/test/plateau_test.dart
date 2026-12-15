@@ -60,7 +60,7 @@ void main() {
         (style['sources'] as Map<String, dynamic>)['plateau']
             as Map<String, dynamic>;
     expect(source['url'], 'pmtiles://file:///tmp/b.pmtiles');
-    expect(source['attribution'], plateauAttribution);
+    expect(source['attribution'], plateauRouteAttribution);
 
     final Map<String, dynamic> layer =
         (style['layers'] as List<dynamic>)[2] as Map<String, dynamic>;

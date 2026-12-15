@@ -3,7 +3,7 @@
 # download (fetch.py), blocks from roof faces (convert.py), vector tiles
 # (tippecanoe) in one PMTiles file. See docs/plateau.md.
 #
-#   demo/plateau/build.sh [MESH...]
+#   demo/plateau/build.sh [MESH...] [--bbox WEST,SOUTH,EAST,NORTH]
 #
 # Needs python3, uv and tippecanoe. Output: demo/plateau/out/.
 #
@@ -31,8 +31,10 @@ print("「3D都市モデル（Project PLATEAU）" + "・".join(wards.values())
 ' "$cache/sources.json")
 
 # z13: the driving style shows 3D buildings from there. z16 is detailed
-# enough; MapLibre overzooms it. Keep every building at every zoom: the
-# area is small and buildings popping in at a steep pitch look wrong.
+# enough; MapLibre overzooms it. Tiles stay under tippecanoe's 500 kB by
+# leaving out the smallest buildings where needed. For the area inside the
+# Yamanote line that is z13-14 only, drawn far from the camera; check the
+# "strategies" in the metadata (pmtiles show) for other areas.
 # Relative paths: tippecanoe records its command line in the metadata.
 cd "$here"
 tippecanoe --force --quiet \
@@ -41,9 +43,10 @@ tippecanoe --force --quiet \
   --name "PLATEAU buildings (maplibre-ivi demo)" \
   --attribution "$attribution" \
   --minimum-zoom 13 --maximum-zoom 16 \
-  --no-feature-limit --no-tile-size-limit \
+  --drop-smallest-as-needed \
   --no-tiny-polygon-reduction \
   out/buildings.geojsonl
 
+printf '%s\n' "$attribution" > "$out/plateau-attribution.txt"
 ls -l "$out/plateau-buildings.pmtiles"
 echo "$attribution"

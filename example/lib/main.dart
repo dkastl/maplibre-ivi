@@ -19,6 +19,7 @@ import 'package:maplibre_ivi_vehicle/maplibre_ivi_vehicle.dart';
 import 'cluster.dart';
 import 'drive.dart';
 import 'map_views.dart';
+import 'offline.dart';
 import 'plateau.dart';
 import 'themes.dart';
 
@@ -122,8 +123,15 @@ class _MapPageState extends State<MapPage> {
   final ValueNotifier<bool> _left = ValueNotifier<bool>(false);
   final ValueNotifier<bool> _right = ValueNotifier<bool>(false);
 
+  /// The style when not driving: [_style], or the offline data folder's
+  /// (see offline.dart); null until that one is ready.
+  String? _baseStyle = offlineData == null ? _style : null;
+
   /// The map style; a calmer driving version while driving.
-  String _mapStyle = _style;
+  String? _mapStyle = offlineData == null ? _style : null;
+
+  /// Why the offline data folder's style couldn't be loaded, if it couldn't.
+  String? _offlineError;
   MapTheme _theme = MapTheme.fromEnvironment(MapTheme.day);
 
   /// How the map follows the vehicle while driving (issue #52).
@@ -199,7 +207,7 @@ class _MapPageState extends State<MapPage> {
         _drive = null;
         _signals = null;
         _camera = null;
-        _mapStyle = _style;
+        _mapStyle = _baseStyle;
       });
     }
   }
@@ -212,6 +220,27 @@ class _MapPageState extends State<MapPage> {
   @override
   void initState() {
     super.initState();
+    if (offlineData != null) {
+      baseStyle(_style).then(
+        (String style) {
+          if (!mounted) return;
+          setState(() {
+            _baseStyle = style;
+            _mapStyle ??= style;
+          });
+        },
+        onError: (Object e) {
+          debugPrint('offline style: $e');
+          if (mounted) {
+            setState(
+              () => _offlineError =
+                  'Offline map data: cannot read '
+                  '$offlineData/style.json',
+            );
+          }
+        },
+      );
+    }
     // MAPLIBRE_IVI_DRIVE=1 starts driving at once (headless checks).
     if (Platform.environment['MAPLIBRE_IVI_DRIVE'] == '1') _toggleDrive();
     // MAPLIBRE_IVI_SELFTEST=1 runs split, unsplit, remove and add again on a
@@ -278,15 +307,21 @@ class _MapPageState extends State<MapPage> {
             child: Stack(
               children: <Widget>[
                 Positioned.fill(
-                  child: _showMap
+                  child: _showMap && _mapStyle != null
                       ? MapLibreMap(
-                          styleUrl: _mapStyle,
+                          styleUrl: _mapStyle!,
                           initialCamera: _places.first.$2,
                           controller: _controller,
                           onUserGesture: () => _camera?.pause(),
                           detailByDistance: true,
                         )
-                      : const Center(child: Text('Map removed')),
+                      : Center(
+                          child: Text(
+                            !_showMap
+                                ? 'Map removed'
+                                : _offlineError ?? 'Loading map',
+                          ),
+                        ),
                 ),
                 if (_camera != null && _showMap) ..._driveOverlay(_camera!),
                 Positioned(
