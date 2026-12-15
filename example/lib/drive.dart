@@ -19,6 +19,7 @@ import 'package:flutter/services.dart';
 import 'package:maplibre_ivi/maplibre_ivi.dart';
 import 'package:maplibre_ivi_vehicle/maplibre_ivi_vehicle.dart';
 
+import 'map_views.dart';
 import 'route_view.dart';
 import 'themes.dart';
 
@@ -86,19 +87,31 @@ Future<VehicleSignals> openVehicleSignals(
 class DriverCamera {
   DriverCamera(
     this.controller, {
-    this.back = 40,
-    this.up = 16,
-    this.ahead = 50,
+    MapView view = MapView.immersive,
     this.closest = 0.8,
     this.farthest = 1.4,
     this.resumeAfter = const Duration(seconds: 15),
-  }) {
+  }) : _view = view,
+       _geometry = view.geometry {
     // Runs only while the camera has somewhere to go (see _wake).
     _ticker = Ticker(_onFrame);
+    vehicleOnScreen.value = _geometry.vehicleY;
   }
 
   final MapLibreMapController controller;
-  final double back, up, ahead;
+
+  /// The view (issue #52); a new one, and the camera glides there.
+  MapView get view => _view;
+  set view(MapView v) {
+    if (v == _view) return;
+    _view = v;
+    _wake();
+  }
+
+  MapView _view;
+
+  /// The geometry on the way to [view]'s, smoothed over time.
+  ViewGeometry _geometry;
 
   /// The distance factor at walking pace or with a turn signal on, and at
   /// 70 km/h and faster.
@@ -113,13 +126,14 @@ class DriverCamera {
   final ValueNotifier<bool> following = ValueNotifier<bool>(true);
 
   /// Where the vehicle appears on screen: 0 is the top of the map, 1 the
-  /// bottom; it is always centred left to right.
-  double get vehicleY {
-    final double below =
-        math.atan2(up, back) - math.atan2(up, back + ahead); // radians
-    // MapLibre's vertical field of view is 36.87°: tan(half) = 1/3.
-    return 0.5 + 1.5 * math.tan(below);
-  }
+  /// bottom; it is always centred left to right. Moves while the camera
+  /// glides to another view.
+  final ValueNotifier<double> vehicleOnScreen = ValueNotifier<double>(0.5);
+
+  /// How far the vehicle marker turns from pointing up, in degrees
+  /// clockwise: the vehicle's heading against the camera's (north up, and
+  /// the moment of a turn before the camera follows).
+  final ValueNotifier<double> markerTurn = ValueNotifier<double>(0);
 
   late final Ticker _ticker;
   final Stopwatch _clock = Stopwatch()..start();
@@ -222,6 +236,8 @@ class DriverCamera {
     _ticker.dispose();
     _resume?.cancel();
     following.dispose();
+    vehicleOnScreen.dispose();
+    markerTurn.dispose();
   }
 
   /// The position on the track at playback time [ms]: between the two
@@ -265,10 +281,21 @@ class DriverCamera {
     // steadier the camera: 0.4 s standing, 1 s at 60 km/h.
     final double dt = ((now - _lastFrame).inMicroseconds / 1e6).clamp(0.0, 0.2);
     _lastFrame = now;
-    final double tau = 0.4 + s.speed.clamp(0.0, 120.0) / 100;
-    double dh = (s.heading - (_heading ?? s.heading)) % 360;
+    // North up: the camera turns to north (gliding there after a switch)
+    // and stays; the marker turns instead.
+    final double headingGoal = _view.fixedNorth ? 0 : s.heading;
+    final double tau = _view.fixedNorth ? 0.8 : 0.4 + s.speed.clamp(0.0, 120.0) / 100;
+    double dh = (headingGoal - (_heading ?? headingGoal)) % 360;
     if (dh > 180) dh -= 360;
-    _heading = ((_heading ?? s.heading) + dh * (1 - math.exp(-dt / tau))) % 360;
+    _heading = ((_heading ?? headingGoal) + dh * (1 - math.exp(-dt / tau))) % 360;
+    // To another view: over about a second.
+    final ViewGeometry goal = _view.geometry;
+    final bool arrived = _geometry.near(goal);
+    _geometry = arrived ? goal : _geometry.lerp(goal, 1 - math.exp(-dt / 0.6));
+    vehicleOnScreen.value = _geometry.vehicleY;
+    double turn = (s.heading - _heading!) % 360;
+    if (turn > 180) turn -= 360;
+    markerTurn.value = turn;
     // The distance factor: from closest at 20 km/h to farthest at 70.
     // A feeder may send the lamp's on/off rather than a steady signal:
     // count a turn as going on for 1.5 s after the signal goes off.
@@ -284,7 +311,7 @@ class DriverCamera {
     final double dd = target - d0;
     // Closer within about 1.5 s (before a turn), farther over 4 s.
     _distance = d0 + dd * (1 - math.exp(-dt / (dd < 0 ? 1.5 : 4)));
-    if (playAt >= _track.last.$1 && dh.abs() < 0.05 && dd.abs() < 0.002) {
+    if (playAt >= _track.last.$1 && dh.abs() < 0.05 && dd.abs() < 0.002 && arrived) {
       _settled = true;
     }
     final double h = _heading! * math.pi / 180;
@@ -295,17 +322,22 @@ class DriverCamera {
       s.longitude + metres * math.sin(h) / mPerDegLon,
     );
     final double k = _distance!;
-    final (double eyeLat, double eyeLon) = offset(-back * k);
-    final (double lookLat, double lookLon) = offset(ahead * k);
+    final ViewGeometry g = _geometry;
+    // The look point is ahead along the camera's heading, so the vehicle
+    // stays on the screen's centre line in every view.
+    final (double eyeLat, double eyeLon) = offset(-g.back * k);
+    final (double lookLat, double lookLon) = offset(g.ahead * k);
     final bool done = controller.lookAt(
       eyeLatitude: eyeLat,
       eyeLongitude: eyeLon,
-      eyeAltitude: up * k,
+      eyeAltitude: g.up * k,
       targetLatitude: lookLat,
       targetLongitude: lookLon,
     );
     // An older native library: the plain camera, at a fixed distance.
-    if (!done) controller.jumpTo(followCamera(s.copyWith(heading: _heading)));
+    if (!done) {
+      controller.jumpTo(followCamera(s.copyWith(heading: _heading), pitch: math.min(g.pitch, 58)));
+    }
   }
 }
 
@@ -324,14 +356,20 @@ class VehicleOverlay extends StatelessWidget {
         builder: (BuildContext context, bool following, _) {
           if (!following) return const SizedBox.shrink();
           return LayoutBuilder(
-            builder: (BuildContext context, BoxConstraints c) => Stack(
-              children: <Widget>[
-                Positioned(
-                  left: (c.maxWidth - size) / 2,
-                  top: c.maxHeight * camera.vehicleY - size / 2,
-                  child: VehicleMarker(size: size),
-                ),
-              ],
+            builder: (BuildContext context, BoxConstraints c) => ListenableBuilder(
+              listenable: Listenable.merge(<Listenable>[camera.vehicleOnScreen, camera.markerTurn]),
+              builder: (BuildContext context, _) => Stack(
+                children: <Widget>[
+                  Positioned(
+                    left: (c.maxWidth - size) / 2,
+                    top: c.maxHeight * camera.vehicleOnScreen.value - size / 2,
+                    child: Transform.rotate(
+                      angle: camera.markerTurn.value * math.pi / 180,
+                      child: VehicleMarker(size: size),
+                    ),
+                  ),
+                ],
+              ),
             ),
           );
         },

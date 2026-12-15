@@ -1,0 +1,51 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:maplibre_ivi_example/map_views.dart';
+
+void main() {
+  test('every view keeps the vehicle on screen', () {
+    for (final v in MapView.values) {
+      expect(v.geometry.vehicleY, inInclusiveRange(0.45, 0.9), reason: v.name);
+    }
+  });
+
+  test('immersive: the vehicle in the lower part, steeply tilted', () {
+    final g = MapView.immersive.geometry;
+    expect(g.vehicleY, greaterThan(0.6));
+    expect(g.pitch, greaterThan(75));
+  });
+
+  test('overview: tilted about 45°, the vehicle below the middle', () {
+    final g = MapView.overview.geometry;
+    expect(g.pitch, closeTo(45, 1));
+    expect(g.vehicleY, inExclusiveRange(0.5, MapView.immersive.geometry.vehicleY));
+  });
+
+  test('2D views: flat, the vehicle in the middle', () {
+    for (final v in [MapView.headingUp, MapView.northUp]) {
+      expect(v.geometry.pitch, lessThan(0.1), reason: v.name);
+      expect(v.geometry.vehicleY, closeTo(0.5, 1e-6), reason: v.name);
+    }
+    expect(MapView.northUp.fixedNorth, isTrue);
+    expect(MapView.headingUp.fixedNorth, isFalse);
+  });
+
+  test('the switcher goes round all four views', () {
+    var v = MapView.immersive;
+    final seen = <MapView>[];
+    for (var i = 0; i < 4; i++) {
+      seen.add(v);
+      v = v.next;
+    }
+    expect(seen, MapView.values);
+    expect(v, MapView.immersive);
+  });
+
+  test('gliding: part of the way, then near enough to stop', () {
+    final from = MapView.immersive.geometry;
+    final to = MapView.headingUp.geometry;
+    final half = from.lerp(to, 0.5);
+    expect(half.up, closeTo((from.up + to.up) / 2, 1e-9));
+    expect(from.lerp(to, 1).near(to), isTrue);
+    expect(half.near(to), isFalse);
+  });
+}
