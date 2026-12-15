@@ -48,16 +48,28 @@ class RouteStop {
 }
 
 /// A route as a line of (latitude, longitude) points, with the stops along
-/// it: a loop when its end is within 20 m of its start, else an open line,
-/// such as a trip from its first stop to its last.
+/// it: a loop or an open line, such as a trip from its first stop to its
+/// last. Without [loop] given, a line whose end is within 20 m of its start
+/// is a loop.
 class DriveRoute {
-  DriveRoute(List<(double, double)> points, {List<StopPoint> stops = const []})
-    : loop = _endMeetsStart(points),
-      _points = _endMeetsStart(points) ? _closeLoop(points) : points {
+  DriveRoute(
+    List<(double, double)> points, {
+    List<StopPoint> stops = const [],
+    bool? loop,
+  }) : loop = loop ?? _endMeetsStart(points),
+       _points = (loop ?? _endMeetsStart(points))
+           ? _closeLoop(points)
+           : points {
     if (points.length < 2) {
       throw ArgumentError('a route needs at least two points');
     }
-    line = RouteLine(_points, loop: loop);
+    if (this.loop && !_endMeetsStart(points)) {
+      throw ArgumentError(
+        'a loop must end within 20 m of its start, or the vehicle would '
+        'jump the gap',
+      );
+    }
+    line = RouteLine(_points, loop: this.loop);
     if (line.length == 0) {
       throw ArgumentError('a route needs points apart from each other');
     }
@@ -100,6 +112,8 @@ class DriveRoute {
   /// Reads the first LineString of a GeoJSON FeatureCollection, Feature or
   /// geometry, and the stops of a FeatureCollection: its Point features
   /// with the property "kind": "stop", a "name" and optionally "name_en".
+  /// The line's Feature may say whether it is a loop: "loop": true or
+  /// false; without it, the 20 m rule decides (see [DriveRoute]).
   factory DriveRoute.fromGeoJson(String text) {
     Object? node = jsonDecode(text);
     final List<StopPoint> stops = <StopPoint>[];
@@ -125,16 +139,21 @@ class DriveRoute {
         orElse: () => throw const FormatException('no LineString in GeoJSON'),
       );
     }
+    bool? loop;
     while (node is Map<String, dynamic>) {
       switch (node['type']) {
         case 'Feature':
+          final dynamic props = node['properties'];
+          if (props is Map<String, dynamic> && props['loop'] is bool) {
+            loop = props['loop'] as bool;
+          }
           node = node['geometry'];
         case 'LineString':
           final List<(double, double)> points = <(double, double)>[
             for (final dynamic c in node['coordinates'] as List<dynamic>)
               ((c[1] as num).toDouble(), (c[0] as num).toDouble()),
           ];
-          return DriveRoute(points, stops: stops);
+          return DriveRoute(points, stops: stops, loop: loop);
         default:
           throw FormatException('no LineString in GeoJSON: ${node['type']}');
       }

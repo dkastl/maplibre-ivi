@@ -56,13 +56,18 @@ String _openRouteGeoJson() => jsonEncode(<String, dynamic>{
   ],
 });
 
-VehicleState _state(double north, double east, {double heading = 0}) {
+VehicleState _state(
+  double north,
+  double east, {
+  double heading = 0,
+  double speed = 8,
+}) {
   final (double lat, double lon) = _at(north, east);
   return VehicleState(
     latitude: lat,
     longitude: lon,
     heading: heading,
-    speed: 8,
+    speed: speed,
     engineSpeed: 1200,
     gear: 3,
   );
@@ -164,5 +169,54 @@ void main() {
     );
     expect(p.nextStop?.name, 'East');
     expect(p.atStop, isTrue);
+  });
+
+  test('a "loop" property decides over the 20 m rule', () {
+    // Ends 10 m from its start: a loop by the rule, open as marked.
+    final List<(double, double)> nearlyRound = <(double, double)>[
+      _at(0, 0),
+      _at(300, 0),
+      _at(300, 300),
+      _at(0, 300),
+      _at(0, 10),
+    ];
+    expect(DriveRoute(nearlyRound).loop, isTrue);
+    final DriveRoute open = DriveRoute(nearlyRound, loop: false);
+    expect(open.loop, isFalse);
+    expect(open.line.length, closeTo(1190, 1));
+    // A loop whose end is far from its start would make the car jump.
+    expect(
+      () => DriveRoute(<(double, double)>[_at(0, 0), _at(500, 0)], loop: true),
+      throwsArgumentError,
+    );
+    // Read from the line's Feature.
+    final Map<String, dynamic> geojson =
+        jsonDecode(_openRouteGeoJson()) as Map<String, dynamic>;
+    final List<dynamic> features = geojson['features'] as List<dynamic>;
+    features.first['geometry']['coordinates'] = <dynamic>[
+      for (final (double, double) p in nearlyRound) _lonLat(p),
+    ];
+    features.first['properties'] = <String, dynamic>{'loop': false};
+    features.removeRange(1, features.length);
+    expect(DriveRoute.fromGeoJson(jsonEncode(geojson)).loop, isFalse);
+  });
+
+  test('the same open trip again, from a start close to its end', () {
+    // Ends 30 m from its start, as a trip back to another bay of the same
+    // terminal.
+    final DriveRoute trip = DriveRoute(<(double, double)>[
+      _at(0, 0),
+      _at(300, 0),
+      _at(300, 30),
+      _at(0, 30),
+    ]);
+    expect(trip.loop, isFalse);
+    final RouteGuide guide = RouteGuide(trip);
+    // At the end, then slowly (no heading) to the start and 20 m into the
+    // next run.
+    RouteProgress p = guide.update(_state(0, 30, heading: 180));
+    expect(p.along, closeTo(630, 1));
+    p = guide.update(_state(20, 0, speed: 2));
+    expect(p.along, closeTo(20, 1));
   });
 }

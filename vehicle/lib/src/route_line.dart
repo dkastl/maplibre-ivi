@@ -171,8 +171,13 @@ class RouteLine {
       if (near != null) {
         // Metres ahead of the last place (round a loop).
         double ahead = forward(near, along);
-        if (loop && ahead > length - 30)
+        if (loop && ahead > length - 30) {
           ahead -= length; // a little back is fine
+        } else if (!loop && near > length - 30 && along < 60) {
+          // At the end of an open line the same trip may start again, from
+          // a start close to the end (another bay of the same terminal).
+          ahead = 0;
+        }
         if (ahead < -30 || ahead > 300) score += 60;
       }
       if (score < bestScore) {

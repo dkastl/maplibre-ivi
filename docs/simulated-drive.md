@@ -211,11 +211,16 @@ The simulation, the feeder and the cluster all read the same file.
 
 A route whose end is within 20 m of its start is a loop: the vehicle goes
 round and round, and something always comes next. Any other line is an open
-route, such as a bus trip from its first stop to its last. The cluster
+route, such as a bus trip from its first stop to its last. The line's
+Feature can also say so with `"loop": true` or `"loop": false` in its
+properties, for example for a trip that ends at its first stop but doesn't
+go on (a loop must still end within 20 m of its start). The cluster
 shows it the same way up to its end: the next turn and the next stop until
 the last one, then nothing, and past the end no line. The simulated drive
 needs a loop, since its car goes round and round; the feeder refuses an
-open route.
+open route. When the same open trip runs again and its start is close to its
+end, the cluster picks it up from the start without the route being set
+again.
 
 ### The route from another app
 

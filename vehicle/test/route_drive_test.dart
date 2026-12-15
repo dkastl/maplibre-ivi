@@ -25,8 +25,9 @@ List<VehicleState> _lap(RouteDrive drive, double lengthKm) {
 
 void main() {
   final DriveRoute route = DriveRoute.fromGeoJson(
-    File('../example/assets/routes/imperial-palace-loop.geojson')
-        .readAsStringSync(),
+    File(
+      '../example/assets/routes/imperial-palace-loop.geojson',
+    ).readAsStringSync(),
   );
   const double lengthKm = 6.567;
 
