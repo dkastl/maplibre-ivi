@@ -464,7 +464,7 @@ class _ClusterPageState extends State<ClusterPage> {
           right: 84,
           bottom: 24,
           child: IconButton(
-            tooltip: '${_view.label}: tap for ${_view.next.label}',
+            tooltip: 'Map view: ${_view.label}; tap for ${_view.next.label}',
             onPressed: _nextView,
             iconSize: 40,
             color: _dim,

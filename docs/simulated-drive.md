@@ -399,7 +399,7 @@ cluster starts at night, the normal demo by day; `MAPLIBRE_IVI_THEME=day`,
 
 The button left of the theme button (in the normal demo, right of it in the
 toolbar) switches how the map follows the vehicle; the camera glides to the
-next view over about a second:
+next view, most of the way within a second:
 
 | View | Camera | `MAPLIBRE_IVI_VIEW` |
 | --- | --- | --- |
@@ -413,6 +413,10 @@ speed (the distances scale together), and pause on a gesture. A switch while
 paused follows the vehicle again. The vehicle stays centred left to right;
 in the 2D views it is in the middle of the map, since the plugin has no
 camera padding.
+The arrow turns with the vehicle where the map is flat (north up, and the
+moment of a turn before the camera follows); on the steep views it points
+up. With a native library without `lookAt`, all views fall back to the
+plain camera on the vehicle and differ only in tilt.
 
 ## Demo modes
 

@@ -199,7 +199,10 @@ class DriverCamera {
       }
       at = math.max(at, previous + 1);
       // A jump (a new route, a lap restart far away): no gliding across.
-      if (_metres(_track.last.$2, s) > 100) _track.clear();
+      if (_metres(_track.last.$2, s) > 100) {
+        _track.clear();
+        _heading = null; // the camera turns at once, not round from the old place
+      }
     }
     _track.add((at, s));
     // Keep what playback can still need.
@@ -293,9 +296,11 @@ class DriverCamera {
     final bool arrived = _geometry.near(goal);
     _geometry = arrived ? goal : _geometry.lerp(goal, 1 - math.exp(-dt / 0.6));
     vehicleOnScreen.value = _geometry.vehicleY;
+    // Flat views only: on a steep view a flat turn of the arrow reads
+    // wrong, and the small lag of the camera would only make it wobble.
     double turn = (s.heading - _heading!) % 360;
     if (turn > 180) turn -= 360;
-    markerTurn.value = turn;
+    markerTurn.value = turn * ((60 - _geometry.pitch) / 30).clamp(0.0, 1.0);
     // The distance factor: from closest at 20 km/h to farthest at 70.
     // A feeder may send the lamp's on/off rather than a steady signal:
     // count a turn as going on for 1.5 s after the signal goes off.
@@ -336,6 +341,8 @@ class DriverCamera {
     );
     // An older native library: the plain camera, at a fixed distance.
     if (!done) {
+      // The vehicle is at the centre there, whatever the view.
+      vehicleOnScreen.value = 0.5;
       controller.jumpTo(followCamera(s.copyWith(heading: _heading), pitch: math.min(g.pitch, 58)));
     }
   }
@@ -365,7 +372,7 @@ class VehicleOverlay extends StatelessWidget {
                     top: c.maxHeight * camera.vehicleOnScreen.value - size / 2,
                     child: Transform.rotate(
                       angle: camera.markerTurn.value * math.pi / 180,
-                      child: VehicleMarker(size: size),
+                      child: RepaintBoundary(child: VehicleMarker(size: size)),
                     ),
                   ),
                 ],

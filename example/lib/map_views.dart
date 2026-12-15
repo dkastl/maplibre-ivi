@@ -33,9 +33,12 @@ class ViewGeometry {
     ahead: ahead + (to.ahead - ahead) * t,
   );
 
-  /// Close enough to [other] to stop moving.
-  bool near(ViewGeometry other) =>
-      (back - other.back).abs() < 0.05 && (up - other.up).abs() < 0.05 && (ahead - other.ahead).abs() < 0.05;
+  /// Close enough to [other] to stop moving: within 0.5 % (at least
+  /// 5 cm), so a long glide ends in about three seconds.
+  bool near(ViewGeometry other) {
+    bool close(double a, double b) => (a - b).abs() < math.max(0.05, 0.005 * math.max(a.abs(), b.abs()));
+    return close(back, other.back) && close(up, other.up) && close(ahead, other.ahead);
+  }
 }
 
 /// The map views of the centre display while driving (issue #52). Each

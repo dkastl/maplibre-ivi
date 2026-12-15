@@ -47,5 +47,8 @@ void main() {
     expect(half.up, closeTo((from.up + to.up) / 2, 1e-9));
     expect(from.lerp(to, 1).near(to), isTrue);
     expect(half.near(to), isFalse);
+    // A long glide (immersive to 2D) ends: within 0.5 % counts as there.
+    expect(const ViewGeometry(back: 0.5, up: 697, ahead: 0).near(to), isTrue);
+    expect(const ViewGeometry(back: 0.5, up: 690, ahead: 0).near(to), isFalse);
   });
 }
