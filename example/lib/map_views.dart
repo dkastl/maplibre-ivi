@@ -96,6 +96,9 @@ enum MapView {
   /// North stays at the top; the camera does not turn with the vehicle.
   final bool fixedNorth;
 
+  /// Seen from straight above: the 2D views.
+  bool get flat => geometry.pitch < 10;
+
   MapView get next => values[(index + 1) % values.length];
 
   /// The view named by MAPLIBRE_IVI_VIEW (immersive, overview, headingUp,

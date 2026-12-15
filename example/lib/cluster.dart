@@ -82,6 +82,7 @@ class _ClusterPageState extends State<ClusterPage> {
   void _nextView() {
     setState(() => _view = _view.next);
     _camera.view = _view;
+    _routeView?.flat = _view.flat;
     // Back to following: a switch while the map was moved by hand.
     if (!_camera.following.value) _camera.resume();
   }
@@ -196,7 +197,8 @@ class _ClusterPageState extends State<ClusterPage> {
     _guide = route == null ? null : RouteGuide(route);
     _routeView = route == null
         ? null
-        : RouteView(_controller, route, stops: _mode.value.busStops);
+        : (RouteView(_controller, route, stops: _mode.value.busStops)
+            ..flat = _view.flat);
     _progress.value = null;
     _camera.turnAhead = false;
   }

@@ -35,16 +35,27 @@ void addRouteLayers(Map<String, dynamic> style, {List<dynamic>? font}) {
   sources[_stopsSource] = <String, dynamic>{'type': 'geojson', 'data': empty};
 
   // A width in metres on the ground, as pixels at each zoom (at Tokyo's
-  // latitude about 2 px per metre at zoom 18).
-  List<dynamic> metres(double m) => <dynamic>[
-    'interpolate',
-    <dynamic>['exponential', 2],
-    <dynamic>['zoom'],
-    10,
-    m * 2.06 / 256,
-    24,
-    m * 2.06 * 64,
-  ];
+  // latitude about 2 px per metre at zoom 18), but never under [minPx]:
+  // seen from high up (the 2D views) the line would be a hairline.
+  List<dynamic> metres(double m, {double minPx = 0}) {
+    final double atZoom18 = m * 2.06;
+    final double from =
+        18 + math.log(minPx / atZoom18) / math.ln2; // reaches minPx
+    return <dynamic>[
+      'interpolate',
+      <dynamic>['exponential', 2],
+      <dynamic>['zoom'],
+      if (minPx > 0 && from > 10) ...<dynamic>[
+        10,
+        minPx,
+        from,
+        minPx,
+      ] else ...<dynamic>[10, atZoom18 / 256],
+      24,
+      atZoom18 * 64,
+    ];
+  }
+
   dynamic part(String name) => <dynamic>[
     '==',
     <dynamic>['get', 'part'],
@@ -65,7 +76,7 @@ void addRouteLayers(Map<String, dynamic> style, {List<dynamic>? font}) {
       'layout': <String, dynamic>{'line-join': 'round', 'line-cap': 'round'},
       'paint': <String, dynamic>{
         'line-color': '#0b3d73',
-        'line-width': metres(5.5),
+        'line-width': metres(5.5, minPx: 16),
         'line-opacity': 0.55,
       },
     },
@@ -76,7 +87,7 @@ void addRouteLayers(Map<String, dynamic> style, {List<dynamic>? font}) {
       'layout': <String, dynamic>{'line-join': 'round', 'line-cap': 'round'},
       'paint': <String, dynamic>{
         'line-color': _routeColor,
-        'line-width': metres(3.6),
+        'line-width': metres(3.6, minPx: 10),
         'line-opacity': 0.75,
       },
     },
@@ -103,6 +114,25 @@ void addRouteLayers(Map<String, dynamic> style, {List<dynamic>? font}) {
       'fill-extrusion-base': <dynamic>['get', 'base'],
       'fill-extrusion-height': <dynamic>['get', 'height'],
       'fill-extrusion-opacity': 1,
+    },
+  });
+  // The stops as round markers in their colour, for the flat views (see
+  // RouteView.flat); on the tilted ones the 3D signs stand in the scene.
+  layers.add(<String, dynamic>{
+    'id': 'route-stop-dot',
+    'type': 'circle',
+    'source': _stopsSource,
+    'filter': part('dot'),
+    'paint': <String, dynamic>{
+      'circle-color': <dynamic>['get', 'color'],
+      'circle-radius': <dynamic>[
+        '*',
+        10,
+        <dynamic>['get', 'size'],
+      ],
+      'circle-stroke-color': '#ffffff',
+      'circle-stroke-width': 3,
+      'circle-pitch-alignment': 'map',
     },
   });
   if (font != null) {
@@ -160,6 +190,11 @@ class RouteView {
   /// away; from farther it would float in the sky.
   final double nameWithin;
 
+  /// The map is seen from straight above (the 2D views): the stops show
+  /// as round markers, since the 3D signs are mere dots from up there.
+  bool flat = false;
+  bool _sentFlat = false;
+
   double? _sentAlong;
   int? _sentStop;
   bool _sentName = false;
@@ -188,8 +223,10 @@ class RouteView {
     if (newMap ||
         stop != _sentStop ||
         name != _sentName ||
-        requested != _sentRequested) {
+        requested != _sentRequested ||
+        flat != _sentFlat) {
       _send(_stopsSource, _stopsData(stop, name: name, requested: requested));
+      _sentFlat = flat;
       _sentStop = stop;
       _sentName = name;
       _sentRequested = requested;
@@ -330,6 +367,15 @@ class RouteView {
           <String, dynamic>{'part': 'area', 'color': color},
           'Polygon',
           ring(<(double, double)>[...edge, ...kerb.reversed]),
+        ),
+      );
+    }
+    if (flat) {
+      out.add(
+        _feature(
+          <String, dynamic>{'part': 'dot', 'color': color, 'size': k},
+          'Point',
+          <double>[s.longitude, s.latitude],
         ),
       );
     }
