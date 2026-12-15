@@ -89,9 +89,10 @@ MLIVI_EXPORT void mlivi_map_track_point(MlIviMap* map, int enabled,
                                         double latitude, double longitude);
 /* The tracked point as last projected: out[0..3] = x, y (logical pixels
  * from the top left), the camera's bearing and pitch in degrees. Returns 1
- * if the point is in front of the camera, else 0 (also before the first
- * projection or with no point tracked). Any thread. Added after the first
- * version: check for the symbol. */
+ * if the point is in front of the camera (it may still be off the view),
+ * 0 if it is behind it or no point is tracked, and -1 (out unchanged) while
+ * the latest mlivi_map_track_point is not projected yet. Any thread. Added
+ * after the first version: check for the symbol. */
 MLIVI_EXPORT int mlivi_map_tracked_point(MlIviMap* map, double* out);
 /* Gestures, in logical pixels of the map view. */
 MLIVI_EXPORT void mlivi_map_move_by(MlIviMap* map, double dx, double dy);

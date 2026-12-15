@@ -143,6 +143,11 @@ class DriverCamera {
   /// the vehicle is behind the camera, or with a library that can't tell.
   final ValueNotifier<Offset?> vehicleOnMap = ValueNotifier<Offset?>(null);
 
+  /// False from a pause until the map has first placed the vehicle
+  /// ([vehicleOnMap]); meanwhile the marker stays where it was while
+  /// following, so it does not blink as a gesture starts.
+  final ValueNotifier<bool> placedOnMap = ValueNotifier<bool>(false);
+
   late final Ticker _ticker;
   final Stopwatch _clock = Stopwatch()..start();
 
@@ -236,6 +241,7 @@ class DriverCamera {
 
   /// Stops following until [resumeAfter] has passed without another call.
   void pause() {
+    if (following.value) placedOnMap.value = false;
     following.value = false;
     // Keeps ticking: the marker stays on the vehicle while the map is moved
     // by hand (until resume, after resumeAfter at the latest).
@@ -260,6 +266,7 @@ class DriverCamera {
     vehicleOnScreen.dispose();
     markerTurn.dispose();
     vehicleOnMap.dispose();
+    placedOnMap.dispose();
   }
 
   /// The position on the track at playback time [ms]: between the two
@@ -292,6 +299,7 @@ class DriverCamera {
   void _onFreeFrame() {
     if (!controller.isReady || !controller.canTrackPoints) {
       vehicleOnMap.value = null;
+      placedOnMap.value = true;
       _ticker.stop();
       return;
     }
@@ -302,14 +310,15 @@ class DriverCamera {
       _tracked = at;
       _trackedGeneration = controller.generation;
     }
-    final ({Offset position, double bearing, double pitch})? p = controller
-        .trackedPoint();
-    vehicleOnMap.value = p?.position;
-    if (p != null) {
-      double turn = (s.heading - p.bearing) % 360;
-      if (turn > 180) turn -= 360;
-      markerTurn.value = turn;
-    }
+    final TrackedPoint? p = controller.trackedPoint();
+    // Not projected yet: the marker stays where it was.
+    if (p == null || p.pending) return;
+    vehicleOnMap.value = p.position;
+    placedOnMap.value = true;
+    // As while following: a flat turn only on flat views.
+    double turn = (s.heading - p.bearing) % 360;
+    if (turn > 180) turn -= 360;
+    markerTurn.value = turn * ((60 - p.pitch) / 30).clamp(0.0, 1.0);
   }
 
   void _onFrame(Duration _) {
@@ -430,10 +439,12 @@ class VehicleOverlay extends StatelessWidget {
             camera.following,
             camera.vehicleOnScreen,
             camera.vehicleOnMap,
+            camera.placedOnMap,
             camera.markerTurn,
           ]),
           builder: (BuildContext context, _) {
-            final Offset? at = camera.following.value
+            final Offset? at =
+                camera.following.value || !camera.placedOnMap.value
                 ? Offset(
                     c.maxWidth / 2,
                     c.maxHeight * camera.vehicleOnScreen.value,
