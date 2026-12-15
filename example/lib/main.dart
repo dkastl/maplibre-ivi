@@ -91,9 +91,14 @@ class DemoApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const MaterialApp(
+    return MaterialApp(
       debugShowCheckedModeBanner: false,
-      home: MapPage(),
+      theme: ThemeData(
+        // The PLATEAU credit and Japanese names, also where the system has
+        // no such font.
+        fontFamilyFallback: const <String>['Noto Sans JP'],
+      ),
+      home: const MapPage(),
     );
   }
 }
@@ -418,12 +423,21 @@ class _MapPageState extends State<MapPage> {
                     ),
                   ),
                 ),
+                // Map data credit; wraps instead of running off the edge.
                 Positioned(
+                  left: 8,
                   right: 8,
                   bottom: 4,
-                  child: Text(
-                    mapAttribution,
-                    style: const TextStyle(fontSize: 11, color: Colors.black54),
+                  // Taps go through to the map and the Follow button.
+                  child: IgnorePointer(
+                    child: Text(
+                      mapAttribution,
+                      textAlign: TextAlign.right,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: Colors.black54,
+                      ),
+                    ),
                   ),
                 ),
               ],
