@@ -3,7 +3,7 @@
 # download (fetch.py), blocks from roof faces (convert.py), vector tiles
 # (tippecanoe) in one PMTiles file. See docs/plateau.md.
 #
-#   demo/plateau/build.sh [MESH...]
+#   demo/plateau/build.sh [MESH...] [--bbox WEST,SOUTH,EAST,NORTH]
 #
 # Needs python3, uv and tippecanoe. Output: demo/plateau/out/.
 #
@@ -45,5 +45,6 @@ tippecanoe --force --quiet \
   --no-tiny-polygon-reduction \
   out/buildings.geojsonl
 
+printf '%s\n' "$attribution" > "$out/plateau-attribution.txt"
 ls -l "$out/plateau-buildings.pmtiles"
 echo "$attribution"

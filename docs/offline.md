@@ -1,0 +1,82 @@
+# Offline map data
+
+A car often drives without a network, and a demo shouldn't fail because the
+venue's Wi-Fi does. With an offline data folder, the demo loads everything
+from disk and needs no internet: the map style, the vector tiles, the fonts
+and icons, and the [PLATEAU 3D buildings](plateau.md). The folder covers the
+area inside Tokyo's Yamanote line in full detail, and the Kantō region at
+low zoom, so the view beyond the area isn't empty.
+
+Without the folder, the demo loads the map online, as before.
+
+## Prepare the data
+
+Do this once, on a machine with internet. You need Python 3,
+[uv](https://docs.astral.sh/uv/), Java 21 or later and
+[tippecanoe](https://github.com/felt/tippecanoe) (2.17 or later, with
+`tile-join`), and about 16 GB of free disk space.
+
+```sh
+demo/offline/build.sh
+```
+
+It writes the folder to `demo/offline/out/maplibre-ivi-data/` (or give
+another path as the first argument). It takes about half an hour, most of
+it downloading. Then copy the folder to where the demo runs.
+
+What it does:
+
+1. **Style, fonts and icons** (`make_style.py`): downloads OpenFreeMap's
+   "liberty" style, its sprites and all glyph ranges of the fonts it names.
+   It writes `style.json` with every URL pointing into the folder as
+   `{data}/…`; the app puts in the folder's location when it loads the
+   style, so the folder can live anywhere. The shaded relief layer, which
+   needs another online source, is left out.
+2. **Vector tiles**: [Planetiler](https://github.com/onthegomap/planetiler)
+   with its OpenMapTiles profile, from Geofabrik's Kantō extract (about
+   400 MB) and Planetiler's water and Natural Earth data. Two runs: the
+   whole region up to zoom 11, and the Yamanote area from zoom 12 to 14
+   (MapLibre overzooms 14). `tile-join` puts them into
+   `openmaptiles.pmtiles`.
+3. **PLATEAU buildings**: `demo/plateau/build.sh --bbox …` for the 128
+   meshes of the area (about 11 GB of CityGML) into
+   `plateau-buildings.pmtiles`, with its credit in `plateau-attribution.txt`.
+
+The downloads stay in `demo/offline/cache/` and `demo/plateau/cache/`, so
+running it again only rebuilds. Neither they nor the folder are in git.
+
+| In the folder | Size |
+| --- | --- |
+| `fonts/` | about 100 MB |
+| `openmaptiles.pmtiles` | (filled in when built) |
+| `plateau-buildings.pmtiles` | (filled in when built) |
+| `style.json`, `sprites/`, `README.md` | under 1 MB |
+
+## Use it
+
+```sh
+MAPLIBRE_IVI_DATA=/path/to/maplibre-ivi-data
+```
+
+in the app's environment. Then:
+
+- every map in the demo, the cluster's and the normal demo's, uses the
+  folder's style instead of `STYLE_URL` or `THEME_BASE_STYLE_URL`;
+- the driving style and the [themes](simulated-drive.md#themes) are made
+  from it as before;
+- the PLATEAU buildings come from the folder, unless `PLATEAU_TILES_URL`
+  is set at build time;
+- the map credit names OpenMapTiles and OpenStreetMap, and PLATEAU with
+  the wards the folder was built from.
+
+Outside the area there is only the low-zoom map: close up, the streets end
+at the edge.
+
+## Licences
+
+The folder's `README.md` lists them. In short: the tiles are a database
+derived from OpenStreetMap (ODbL, © OpenStreetMap contributors,
+© OpenMapTiles); the PLATEAU buildings as in [PLATEAU buildings](plateau.md);
+the style is OpenFreeMap's version of OSM Liberty (code BSD-3-Clause, design CC BY 3.0, credit OpenMapTiles); the
+fonts are Noto Sans (SIL Open Font License). If you pass the folder on,
+offer it under the ODbL and keep the credits.

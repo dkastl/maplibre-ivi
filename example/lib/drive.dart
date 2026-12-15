@@ -20,6 +20,7 @@ import 'package:maplibre_ivi/maplibre_ivi.dart';
 import 'package:maplibre_ivi_vehicle/maplibre_ivi_vehicle.dart';
 
 import 'map_views.dart';
+import 'offline.dart';
 import 'plateau.dart';
 import 'route_view.dart';
 import 'themes.dart';
@@ -444,13 +445,15 @@ Future<String> drivingStyle(String baseUrl, {MapTheme? theme}) =>
 Future<String> _makeDrivingStyle(String baseUrl, MapTheme? theme) async {
   final HttpClient http = HttpClient()
     ..connectionTimeout = const Duration(seconds: 5);
+  // With an offline data folder, its style stands in for [baseUrl].
+  String source = baseUrl;
   try {
-    final Uri base = Uri.parse(baseUrl);
-    final String text = await () async {
-      final HttpClientResponse res = await (await http.getUrl(base)).close();
-      if (res.statusCode != 200) throw HttpException('${res.statusCode}');
-      return res.transform(utf8.decoder).join();
-    }().timeout(const Duration(seconds: 10));
+    source = await baseStyle(baseUrl);
+    final Uri base = Uri.parse(source);
+    final String text = await readStyle(
+      base,
+      http,
+    ).timeout(const Duration(seconds: 10));
     final Map<String, dynamic> style = jsonDecode(text) as Map<String, dynamic>;
     _absoluteUrls(style, base);
     final List<dynamic> layers = style['layers'] as List<dynamic>;
@@ -528,9 +531,9 @@ Future<String> _makeDrivingStyle(String baseUrl, MapTheme? theme) async {
     await file.writeAsString(jsonEncode(style), flush: true);
     return Uri.file(file.path).toString();
   } catch (e) {
-    debugPrint('driving style: $e; using $baseUrl');
+    debugPrint('driving style: $e; using $source');
     _drivingStyles.remove('$baseUrl ${theme?.name}'); // try again next time
-    return baseUrl;
+    return source;
   } finally {
     http.close(force: true);
   }

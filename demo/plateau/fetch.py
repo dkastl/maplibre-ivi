@@ -32,6 +32,22 @@ DEFAULT_MESHES = [
 ]
 
 
+def meshes_in(west: float, south: float, east: float, north: float) -> list[str]:
+    """The 1 km (3rd-order) mesh codes that cover a bounding box."""
+    def code(lat: float, lon: float) -> tuple[int, int]:
+        # Mesh rows are 30" of latitude, columns 45" of longitude.
+        return int(lat * 120), int((lon - 100) * 80)
+
+    (r0, c0), (r1, c1) = code(south, west), code(north, east)
+    out = []
+    for r in range(r0, r1 + 1):
+        for c in range(c0, c1 + 1):
+            p, q, rr = r // 80, (r % 80) // 10, r % 10
+            u, v, w = c // 80, (c % 80) // 10, c % 10
+            out.append(f"{p}{u:02d}{q}{v}{rr}{w}")
+    return out
+
+
 def catalogue(mesh: str) -> list[dict]:
     """The bldg files for [mesh], one entry per city, latest year only."""
     with urllib.request.urlopen(API.format(mesh=mesh), timeout=60) as r:
@@ -100,10 +116,14 @@ def download(url: str, dest: Path) -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("meshes", nargs="*", default=DEFAULT_MESHES)
+    ap.add_argument("meshes", nargs="*")
+    ap.add_argument("--bbox", help="west,south,east,north: all meshes covering it")
     ap.add_argument("--cache", type=Path, default=Path(__file__).parent / "cache")
     ap.add_argument("--dry-run", action="store_true", help="list the files and sizes only")
     args = ap.parse_args()
+    if args.bbox:
+        args.meshes += meshes_in(*(float(x) for x in args.bbox.split(",")))
+    args.meshes = args.meshes or DEFAULT_MESHES
 
     files = []
     for mesh in args.meshes:

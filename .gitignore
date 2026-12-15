@@ -15,3 +15,5 @@ build/
 demo/plateau/cache/
 demo/plateau/out/
 __pycache__/
+demo/offline/cache/
+demo/offline/out/

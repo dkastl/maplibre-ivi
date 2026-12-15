@@ -3,21 +3,46 @@
 //
 // Copyright (c) 2026, the maplibre-ivi contributors. BSD-2-Clause.
 
+import 'dart:io';
+
+import 'offline.dart';
+
 /// The PLATEAU building tiles: a source URL MapLibre Native can read, such
 /// as `pmtiles://file:///path/to/plateau-buildings.pmtiles`. Empty: none.
-const String plateauTiles = String.fromEnvironment('PLATEAU_TILES_URL');
+/// PLATEAU_TILES_URL at build time, else those in the offline data folder.
+String get plateauTiles {
+  const String defined = String.fromEnvironment('PLATEAU_TILES_URL');
+  if (defined.isNotEmpty) return defined;
+  final String? dir = offlineData;
+  if (dir == null) return '';
+  final File file = File('$dir/plateau-buildings.pmtiles');
+  return file.existsSync() ? 'pmtiles://${Uri.file(file.absolute.path)}' : '';
+}
 
 /// Credit for the map data, for the corner of the map. With PLATEAU tiles
 /// set it names PLATEAU too, also on maps that don't draw them (the normal
 /// demo before driving): simpler, and crediting too much does no harm.
 String get mapAttribution => <String>[
-  '© OpenFreeMap © OpenStreetMap contributors',
+  if (offlineData == null)
+    '© OpenFreeMap © OpenStreetMap contributors'
+  else
+    '© OpenMapTiles © OpenStreetMap contributors',
   if (plateauTiles.isNotEmpty) plateauAttribution,
 ].join('  ');
 
+/// The credit for the PLATEAU tiles in use: from the offline data folder,
+/// which names the wards it was built from, else [plateauRouteAttribution].
+String get plateauAttribution {
+  final String? dir = offlineData;
+  final File file = File('$dir/plateau-attribution.txt');
+  if (dir != null && file.existsSync()) return file.readAsStringSync().trim();
+  return plateauRouteAttribution;
+}
+
 /// The PLATEAU site policy asks to name the source and to say the data was
-/// processed. The wards are those of the meshes demo/plateau fetches.
-const String plateauAttribution =
+/// processed. The wards are those of the meshes demo/plateau fetches by
+/// default, around the route.
+const String plateauRouteAttribution =
     '「3D都市モデル（Project PLATEAU）千代田区・中央区・港区（2025年度）」'
     '（国土交通省）を加工して作成';
 
