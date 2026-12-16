@@ -43,5 +43,9 @@ set_target_properties(maplibre_ivi PROPERTIES
   CXX_VISIBILITY_PRESET hidden
   VISIBILITY_INLINES_HIDDEN ON)
 # Only the C API leaves the library.
-target_link_options(maplibre_ivi PRIVATE -Wl,--exclude-libs,ALL -Wl,--no-undefined)
+# The C++ runtime is linked in and hidden too (#72): a shell built with
+# libc++ (ivi-homescreen is) loads libc++abi first, and our exception
+# calls bound to it would mix two runtimes and corrupt the heap.
+target_link_options(maplibre_ivi PRIVATE
+  -static-libstdc++ -static-libgcc -Wl,--exclude-libs,ALL -Wl,--no-undefined)
 install(TARGETS maplibre_ivi LIBRARY DESTINATION lib)
