@@ -57,7 +57,7 @@ A fixed threshold (glibc only; musl ignores it) maps every block of that size or
 MALLOC_MMAP_THRESHOLD_=131072 homescreen ...
 ```
 
-`tools/run-example.sh` sets it; pass another value to override it. On a target, set it where the shell is started (for example the systemd unit). With it, the demo stays at 1.0–1.25 GB over two hours. A slower rise of about 100 MB an hour remains and is still open in #64. Each block of 128 KB or more now costs its own `mmap` and `munmap`; in the demo that made no measurable difference (9.3 against 9.2 frames a second, 108 against 109 ms a frame).
+`tools/run-example.sh` sets it; pass another value to override it. On a target, set it where the shell is started (for example the systemd unit). With it, the demo levels off: over four hours the hourly average rose by 87, 55 and 27 MB, and the peak was 1.33 GB in both the third and the fourth hour. Each block of 128 KB or more now costs its own `mmap` and `munmap`; in the demo that made no measurable difference (9.3 against 9.2 frames a second, 108 against 109 ms a frame).
 
 ## Not in the first version
 
