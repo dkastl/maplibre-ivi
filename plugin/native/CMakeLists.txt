@@ -43,5 +43,11 @@ set_target_properties(maplibre_ivi PROPERTIES
   CXX_VISIBILITY_PRESET hidden
   VISIBILITY_INLINES_HIDDEN ON)
 # Only the C API leaves the library.
-target_link_options(maplibre_ivi PRIVATE -Wl,--exclude-libs,ALL -Wl,--no-undefined)
+# The C++ runtime is linked in and hidden too (#72). ivi-homescreen is
+# built with libc++, so without this our C++ runtime calls (exceptions,
+# operator new) would go to its libc++abi while the rest of our code uses
+# GCC's libstdc++. The two do not mix: exceptions are not caught and the
+# heap gets corrupted.
+target_link_options(maplibre_ivi PRIVATE
+  -static-libstdc++ -static-libgcc -Wl,--exclude-libs,ALL -Wl,--no-undefined)
 install(TARGETS maplibre_ivi LIBRARY DESTINATION lib)

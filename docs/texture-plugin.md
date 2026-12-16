@@ -59,6 +59,12 @@ MALLOC_MMAP_THRESHOLD_=131072 homescreen ...
 
 `tools/run-example.sh` sets it; pass another value to override it. On a target, set it where the shell is started (for example the systemd unit). With it, the growth slows and nearly stops: over four hours the hourly average went from 1.06 to 1.23 GB, rising by 87, 55 and 27 MB, and the peak stayed at about 1.3 GB in the third and fourth hour. Each block of 128 KB or more now costs its own `mmap` and `munmap`; in the demo that made no measurable difference (9.3 against 9.2 frames a second, 108 against 109 ms a frame).
 
+### Its own C++ runtime
+
+The library carries its own copy of GCC's C++ runtime, linked in and hidden (`-static-libstdc++ -static-libgcc` with `--exclude-libs,ALL`), and no C++ exception leaves its C API (the functions are `noexcept`). ivi-homescreen is built with libc++. With the runtime as a shared library, the library's exception calls went to the shell's libc++abi while the rest of its code used libstdc++: exceptions were not caught ("Unknown exception type") and the heap got corrupted. A second map app whose font server lacks some glyph ranges crashed within two minutes (issue [#72](https://github.com/dkastl/maplibre-ivi/issues/72)).
+
+To check a build: `readelf -d libmaplibre_ivi.so` lists neither `libstdc++` nor `libgcc_s`, and `nm -D --undefined-only libmaplibre_ivi.so | grep __cxa` shows only glibc's `__cxa_atexit`, `__cxa_finalize` and `__cxa_thread_atexit_impl`. A Yocto recipe needs the static C++ runtime in its sysroot (`libstdc++-staticdev` with GCC's runtime).
+
 ## Not in the first version
 
 - A Vulkan backend (the shell's Vulkan backends refuse GL textures; it would need MapLibre's Vulkan renderer and `VkImage` textures).

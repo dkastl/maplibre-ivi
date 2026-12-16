@@ -97,7 +97,7 @@ bool RunOnPlatformThread(const std::function<void()>& fn) {
   task->fn = fn;
   auto* holder = new std::shared_ptr<Task>(task);
   int rc = ihs_pv_post_platform_task(
-      [](void* user_data) {
+      [](void* user_data) noexcept {
         auto* h = static_cast<std::shared_ptr<Task>*>(user_data);
         auto t = *h;
         delete h;
@@ -587,7 +587,7 @@ namespace {
 // The engine's per-frame callback (raster thread).
 const FlutterDesktopGpuSurfaceDescriptor* ObtainDescriptor(size_t /*width*/,
                                                            size_t /*height*/,
-                                                           void* user_data) {
+                                                           void* user_data) noexcept {
   const auto& frames = *static_cast<std::shared_ptr<SharedFrames>*>(user_data);
   std::lock_guard<std::mutex> lock(frames->mutex);
   MLIVI_DEBUG("engine asks for a frame (front=%d)", frames->front);
@@ -605,7 +605,7 @@ const FlutterDesktopGpuSurfaceDescriptor* ObtainDescriptor(size_t /*width*/,
   b.descriptor.visible_width = b.size.width;
   b.descriptor.visible_height = b.size.height;
   b.descriptor.format = kFlutterDesktopPixelFormatRGBA8888;
-  b.descriptor.release_callback = [](void* ctx) {
+  b.descriptor.release_callback = [](void* ctx) noexcept {
     auto* r = static_cast<ReleaseContext*>(ctx);
     {
       std::lock_guard<std::mutex> l(r->frames->mutex);
@@ -638,7 +638,7 @@ void Unregister(FlutterDesktopTextureRegistrarRef registrar, int64_t texture_id,
   const bool ran = RunOnPlatformThread([registrar, texture_id, holder] {
     FlutterDesktopTextureRegistrarUnregisterExternalTexture(
         registrar, texture_id,
-        [](void* ctx) {
+        [](void* ctx) noexcept {
           auto* h = static_cast<std::shared_ptr<Done>*>(ctx);
           auto d = *h;
           delete h;
@@ -785,7 +785,7 @@ void MapThread(MlIviMap* m, MlIviMapOptions options, std::string style_url,
 
 extern "C" {
 
-MLIVI_EXPORT MlIviMap* mlivi_map_create(const MlIviMapOptions* options) {
+MLIVI_EXPORT MlIviMap* mlivi_map_create(const MlIviMapOptions* options) MLIVI_NOEXCEPT {
   g_last_error.clear();
   // The first version ended after pitch; later fields are read only when
   // the caller's struct has them, and are zero otherwise.
@@ -869,12 +869,12 @@ MLIVI_EXPORT MlIviMap* mlivi_map_create(const MlIviMapOptions* options) {
   return m.release();
 }
 
-MLIVI_EXPORT int64_t mlivi_map_texture_id(const MlIviMap* map) {
+MLIVI_EXPORT int64_t mlivi_map_texture_id(const MlIviMap* map) MLIVI_NOEXCEPT {
   return map != nullptr ? map->texture_id : -1;
 }
 
 MLIVI_EXPORT void mlivi_map_set_size(MlIviMap* m, uint32_t width,
-                                     uint32_t height, float pixel_ratio) {
+                                     uint32_t height, float pixel_ratio) MLIVI_NOEXCEPT {
   if (m == nullptr || width == 0 || height == 0) return;
   // The pixel ratio is fixed at creation (MapLibre's renderer keeps it), so
   // pixel_ratio is ignored here; recreate the map to change it.
@@ -888,7 +888,7 @@ MLIVI_EXPORT void mlivi_map_set_size(MlIviMap* m, uint32_t width,
   });
 }
 
-MLIVI_EXPORT void mlivi_map_set_style_url(MlIviMap* m, const char* url) {
+MLIVI_EXPORT void mlivi_map_set_style_url(MlIviMap* m, const char* url) MLIVI_NOEXCEPT {
   if (m == nullptr || url == nullptr) return;
   std::string u(url);
   m->Post([m, u] { m->map->getStyle().loadURL(u); });
@@ -896,7 +896,7 @@ MLIVI_EXPORT void mlivi_map_set_style_url(MlIviMap* m, const char* url) {
 
 MLIVI_EXPORT void mlivi_map_jump_to(MlIviMap* m, double latitude,
                                     double longitude, double zoom,
-                                    double bearing, double pitch) {
+                                    double bearing, double pitch) MLIVI_NOEXCEPT {
   if (m == nullptr) return;
   m->Post([=] {
     m->map->jumpTo(mln::CameraOptions()
@@ -910,7 +910,7 @@ MLIVI_EXPORT void mlivi_map_jump_to(MlIviMap* m, double latitude,
 MLIVI_EXPORT void mlivi_map_ease_to(MlIviMap* m, double latitude,
                                     double longitude, double zoom,
                                     double bearing, double pitch,
-                                    uint32_t duration_ms) {
+                                    uint32_t duration_ms) MLIVI_NOEXCEPT {
   if (m == nullptr) return;
   m->Post([=] {
     mln::AnimationOptions animation{
@@ -929,7 +929,7 @@ MLIVI_EXPORT void mlivi_map_ease_to(MlIviMap* m, double latitude,
 MLIVI_EXPORT void mlivi_map_look_at(MlIviMap* m, double eye_latitude,
                                     double eye_longitude, double eye_altitude,
                                     double target_latitude,
-                                    double target_longitude) {
+                                    double target_longitude) MLIVI_NOEXCEPT {
   if (m == nullptr) return;
   m->Post([=] {
     mln::FreeCameraOptions camera;
@@ -941,7 +941,7 @@ MLIVI_EXPORT void mlivi_map_look_at(MlIviMap* m, double eye_latitude,
 }
 
 MLIVI_EXPORT int mlivi_map_set_geojson(MlIviMap* m, const char* source_id,
-                                      const char* geojson) {
+                                      const char* geojson) MLIVI_NOEXCEPT {
   if (m == nullptr || source_id == nullptr || geojson == nullptr) return 0;
   mln::style::conversion::Error error;
   std::optional<mln::GeoJSON> parsed =
@@ -960,7 +960,7 @@ MLIVI_EXPORT int mlivi_map_set_geojson(MlIviMap* m, const char* source_id,
 }
 
 MLIVI_EXPORT void mlivi_map_track_point(MlIviMap* m, int enabled,
-                                        double latitude, double longitude) {
+                                        double latitude, double longitude) MLIVI_NOEXCEPT {
   if (m == nullptr) return;
   const uint64_t request = ++m->track_requests;
   m->Post([=] {
@@ -974,7 +974,7 @@ MLIVI_EXPORT void mlivi_map_track_point(MlIviMap* m, int enabled,
   });
 }
 
-MLIVI_EXPORT int mlivi_map_tracked_point(MlIviMap* m, double* out) {
+MLIVI_EXPORT int mlivi_map_tracked_point(MlIviMap* m, double* out) MLIVI_NOEXCEPT {
   if (m == nullptr || out == nullptr) return 0;
   std::lock_guard<std::mutex> lock(m->tracked_mutex);
   if (m->tracked_for != m->track_requests.load()) return -1;
@@ -984,29 +984,29 @@ MLIVI_EXPORT int mlivi_map_tracked_point(MlIviMap* m, double* out) {
   return m->tracked_visible ? 1 : 0;
 }
 
-MLIVI_EXPORT void mlivi_map_move_by(MlIviMap* m, double dx, double dy) {
+MLIVI_EXPORT void mlivi_map_move_by(MlIviMap* m, double dx, double dy) MLIVI_NOEXCEPT {
   if (m == nullptr) return;
   m->Post([=] { m->map->moveBy({dx, dy}); });
 }
 
 MLIVI_EXPORT void mlivi_map_scale_by(MlIviMap* m, double scale, double x,
-                                     double y) {
+                                     double y) MLIVI_NOEXCEPT {
   if (m == nullptr) return;
   m->Post([=] { m->map->scaleBy(scale, mln::ScreenCoordinate{x, y}); });
 }
 
 MLIVI_EXPORT void mlivi_map_rotate_by(MlIviMap* m, double x0, double y0,
-                                      double x1, double y1) {
+                                      double x1, double y1) MLIVI_NOEXCEPT {
   if (m == nullptr) return;
   m->Post([=] { m->map->rotateBy({x0, y0}, {x1, y1}); });
 }
 
-MLIVI_EXPORT void mlivi_map_pitch_by(MlIviMap* m, double degrees) {
+MLIVI_EXPORT void mlivi_map_pitch_by(MlIviMap* m, double degrees) MLIVI_NOEXCEPT {
   if (m == nullptr) return;
   m->Post([=] { m->map->pitchBy(degrees); });
 }
 
-MLIVI_EXPORT void mlivi_map_bearing_by(MlIviMap* m, double degrees) {
+MLIVI_EXPORT void mlivi_map_bearing_by(MlIviMap* m, double degrees) MLIVI_NOEXCEPT {
   if (m == nullptr) return;
   m->Post([=] {
     const double bearing = m->map->getCameraOptions().bearing.value_or(0);
@@ -1014,7 +1014,7 @@ MLIVI_EXPORT void mlivi_map_bearing_by(MlIviMap* m, double degrees) {
   });
 }
 
-MLIVI_EXPORT void mlivi_map_destroy(MlIviMap* m) {
+MLIVI_EXPORT void mlivi_map_destroy(MlIviMap* m) MLIVI_NOEXCEPT {
   if (m == nullptr) return;
   // 1. No new frames reach the engine.
   Unregister(m->registrar, m->texture_id, m->registration);
@@ -1026,6 +1026,6 @@ MLIVI_EXPORT void mlivi_map_destroy(MlIviMap* m) {
   delete m;
 }
 
-MLIVI_EXPORT const char* mlivi_last_error(void) { return g_last_error.c_str(); }
+MLIVI_EXPORT const char* mlivi_last_error(void) MLIVI_NOEXCEPT { return g_last_error.c_str(); }
 
 }  // extern "C"
