@@ -448,6 +448,18 @@ class Frontend final : public mln::RendererFrontend {
             "[maplibre_ivi] %.1f fps, render %.1f ms average, %.1f ms max\n",
             stats_frames_ / seconds, stats_total_ms_ / stats_frames_,
             stats_max_ms_);
+    {
+      const auto& g = backend_.getContext().renderingStats();
+      using ll = long long;  // field types may change upstream
+      fprintf(stderr,
+              "[maplibre_ivi] gl buffers %lld (vertex %lld, index %lld, "
+              "uniform %lld), textures %lld, mem vertex %lld KB, index %lld "
+              "KB, buffers %lld KB, textures %lld KB\n",
+              ll(g.numBuffers), ll(g.numVertexBuffers), ll(g.numIndexBuffers),
+              ll(g.numUniformBuffers), ll(g.numActiveTextures),
+              ll(g.memVertexBuffers) / 1024, ll(g.memIndexBuffers) / 1024,
+              ll(g.memBuffers) / 1024, ll(g.memTextures) / 1024);
+    }
     stats_frames_ = 0;
     stats_total_ms_ = 0;
     stats_max_ms_ = 0;

@@ -45,6 +45,20 @@ MapLibre's renderer keeps the pixel ratio it was created with. When the ratio ch
 
 OpenGL's framebuffer starts at the bottom row; Flutter's texture contract wants the top row first. The Dart widget flips the texture with a transform.
 
+### Memory
+
+MapLibre creates and deletes GL buffers all the time as tiles come into view and leave it. The buffers range from a few KB to several MB. With CPU rendering (Mesa llvmpipe) they live in the process's own heap. MapLibre frees them correctly: in the shuttle demo the live vertex and index buffers level off at about 300 MB after five minutes (`MAPLIBRE_IVI_STATS=1` logs them).
+
+The process most likely keeps memory that has already been freed. glibc's malloc maps large blocks separately, but when it frees such a block it raises its threshold to that block's size (up to 32 MB). Later large buffers then go into the heap, which fragments and does not shrink. Without a fix the shell grew by 150–300 MB an hour, to more than 2 GB after six hours (issue [#64](https://github.com/dkastl/maplibre-ivi/issues/64)). Fewer malloc arenas (`MALLOC_ARENA_MAX`) do not help.
+
+A fixed threshold (glibc only; musl ignores it) maps every block of that size or larger separately and returns it to the system when it is freed:
+
+```bash
+MALLOC_MMAP_THRESHOLD_=131072 homescreen ...
+```
+
+`tools/run-example.sh` sets it; pass another value to override it. On a target, set it where the shell is started (for example the systemd unit). With it, the demo stays at 1.0–1.25 GB over two hours. A slower rise of about 100 MB an hour remains and is still open in #64. Each block of 128 KB or more now costs its own `mmap` and `munmap`; in the demo that made no measurable difference (9.3 against 9.2 frames a second, 108 against 109 ms a frame).
+
 ## Not in the first version
 
 - A Vulkan backend (the shell's Vulkan backends refuse GL textures; it would need MapLibre's Vulkan renderer and `VkImage` textures).
@@ -89,7 +103,7 @@ Switches for testing:
 | `MAPLIBRE_IVI_DEBUG=1` | Logs texture hand-off and map events to stderr (first 200 lines). |
 | `MAPLIBRE_IVI_STYLE=<url>` | Uses another style. |
 | `MAPLIBRE_IVI_TILE_BORDERS=1` | Draws tile borders. |
-| `MAPLIBRE_IVI_STATS=1` | Logs frames a second and render times every 5 s. |
+| `MAPLIBRE_IVI_STATS=1` | Logs frames a second and render times every 5 s, and MapLibre's live GL buffers and their memory. |
 | `MAPLIBRE_IVI_SELFTEST=1` | The example opens and closes the side panel, then removes and adds the map, on a timer. |
 
 ![The example on ivi-homescreen, rendered on the CPU](images/texture-plugin-tokyo.png)

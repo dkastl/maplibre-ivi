@@ -76,7 +76,11 @@ fi
 TIMEOUT=(timeout -k 5 "$SECONDS_RUN")
 if [ "$SECONDS_RUN" = 0 ]; then TIMEOUT=(); SHOTS=""; fi
 
+# A fixed mmap threshold returns freed GL buffers to the system; without it
+# glibc keeps them and the shell grows by 150-300 MB an hour (issue #64,
+# docs/texture-plugin.md, "Memory").
 WAYLAND_DISPLAY="$DISPLAY_NAME" MESA_LOADER_DRIVER_OVERRIDE=llvmpipe \
+  MALLOC_MMAP_THRESHOLD_="${MALLOC_MMAP_THRESHOLD_:-131072}" \
   MAPLIBRE_IVI_LIBRARY="$LIBRARY" \
   ${TIMEOUT[@]+"${TIMEOUT[@]}"} "$HOMESCREEN" -b "$BUNDLE" \
     --backend=wayland-egl -w "$WIDTH" --height "$HEIGHT" \
