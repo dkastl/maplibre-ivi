@@ -3,7 +3,7 @@
 Cars with AGL often have more than one display: a centre display for
 navigation and media, and an instrument cluster behind the steering wheel.
 This page describes how ivi-homescreen drives several displays, what that
-means for the map plugin, and the plan for a two-screen demo (issue #11).
+means for the map plugin, and how to run the two-screen demo (issue #11).
 
 ![Cluster demo, night theme, rendered on the CPU](images/cluster-night.png)
 
@@ -69,19 +69,58 @@ ivi-homescreen offers three ways. They differ in how many Flutter engines run.
   that should be fine; on the CPU path (llvmpipe) it is noticeable. Not
   measured yet.
 
-## Plan for a two-screen demo
+## The two-screen demo
 
-1. Flutter multi-view in the example: one app, the centre map in view 0 and
-   the cluster in view 1, selected by the view id. Configure two outputs with
-   `[[view.output]]`.
-2. Test in the container with two headless sway outputs (`wayland-egl`,
-   two ivi or xdg surfaces), then on hardware with two panels (`drm-kms-egl`).
-3. Share one camera state: the cluster map follows the vehicle heading-up at a
-   closer zoom, the centre map shows the route. Both come from the same
-   vehicle position (#10).
-4. Check the registrar question above with several `[[view]]` tables, and
+The demo runs two processes on two outputs of one headless sway: the cluster
+(`--mode=shuttle`) on a 1920x720 output, and an app for the centre display on
+a 1920x1080 output below it. Both read the vehicle signals from the same KUKSA
+databroker. The centre app hands the route and its stops to the cluster over
+the broker (`Vehicle.Cabin.Infotainment.Navigation.Route.GeoJSON`, see
+[simulated drive](simulated-drive.md)), as an app on a real centre display
+would. Two processes means two engines and two texture registrars, so the
+registrar question above does not come up.
+
+![The cluster above, Buspilot Crew on the centre display below](images/two-screens.png)
+
+In the container, with the databroker and the feeder running (see
+[simulated drive](simulated-drive.md#running-it)):
+
+```bash
+VNC_PORT=5900 tools/run-two-screens.sh
+```
+
+Without `CENTRE_BUNDLE` the centre display shows the example's normal demo.
+Any other ivi-homescreen bundle can take its place, for example
+[Buspilot Crew](https://github.com/buspilot-org/vehicle-app/blob/main/docs/car-screen.md),
+which sends the bus's trip to the cluster:
+
+```bash
+CENTRE_BUNDLE=/work/crew-bundle CENTRE_PIXEL_RATIO=1.5 TZ=Asia/Tokyo \
+  VNC_PORT=5900 tools/run-two-screens.sh
+```
+
+- VNC shows the centre display and takes its input; `VNC_OUTPUT=HEADLESS-1`
+  shows the cluster instead. `grim` with the sway display takes both screens
+  in one picture, the cluster on top.
+- `SECONDS_RUN=120` stops after two minutes, with screenshots at `SHOTS`
+  seconds (default 30 and 60) in `OUT_DIR` (default `/work/out-two`).
+- Both maps render on the CPU in the container (llvmpipe), so frame rates
+  there say nothing about a car's GPU.
+- MapLibre Native throws C++ exceptions inside the plugin, for example for
+  each font range the server does not have. Without the fix for #72 they
+  went through the shell's C++ runtime and corrupted the heap, and a map
+  that hit many of them stopped the app within minutes. Use a plugin built
+  with its own C++ runtime (see
+  [texture plugin](texture-plugin.md#its-own-c-runtime)).
+
+## Next
+
+1. Flutter multi-view: one app with the centre map in view 0 and the cluster
+   in view 1, selected by the view id, on two outputs from `[[view.output]]`.
+   Then check the registrar question above with several `[[view]]` tables, and
    report upstream if a per-view registrar is needed.
-5. Later: the cluster as a leased-DRM process beside the AGL compositor, as
+2. Hardware with two panels (`drm-kms-egl`).
+3. The cluster as a leased-DRM process beside the AGL compositor, as
    production clusters are split.
 
 Production clusters show warning lights and speed through a separately
