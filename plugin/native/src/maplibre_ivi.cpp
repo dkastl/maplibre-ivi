@@ -450,14 +450,15 @@ class Frontend final : public mln::RendererFrontend {
             stats_max_ms_);
     {
       const auto& g = backend_.getContext().renderingStats();
+      using ll = long long;  // field types may change upstream
       fprintf(stderr,
-              "[maplibre_ivi] gl buffers %d (vertex %d, index %d, uniform %d), "
-              "textures %d, mem vertex %d KB, index %d KB, buffers %d KB, "
-              "textures %d KB\n",
-              g.numBuffers, g.numVertexBuffers, g.numIndexBuffers,
-              g.numUniformBuffers, g.numActiveTextures,
-              g.memVertexBuffers / 1024, g.memIndexBuffers / 1024,
-              g.memBuffers / 1024, g.memTextures / 1024);
+              "[maplibre_ivi] gl buffers %lld (vertex %lld, index %lld, "
+              "uniform %lld), textures %lld, mem vertex %lld KB, index %lld "
+              "KB, buffers %lld KB, textures %lld KB\n",
+              ll(g.numBuffers), ll(g.numVertexBuffers), ll(g.numIndexBuffers),
+              ll(g.numUniformBuffers), ll(g.numActiveTextures),
+              ll(g.memVertexBuffers) / 1024, ll(g.memIndexBuffers) / 1024,
+              ll(g.memBuffers) / 1024, ll(g.memTextures) / 1024);
     }
     stats_frames_ = 0;
     stats_total_ms_ = 0;

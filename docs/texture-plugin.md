@@ -47,17 +47,17 @@ OpenGL's framebuffer starts at the bottom row; Flutter's texture contract wants 
 
 ### Memory
 
-MapLibre creates and deletes GL buffers all the time as tiles come into view and leave it. The buffers range from a few KB to several MB. With CPU rendering (Mesa llvmpipe) they live in the process's own heap. MapLibre frees them correctly: in the shuttle demo the live buffers level off at about 300 MB after five minutes.
+MapLibre creates and deletes GL buffers all the time as tiles come into view and leave it. The buffers range from a few KB to several MB. With CPU rendering (Mesa llvmpipe) they live in the process's own heap. MapLibre frees them correctly: in the shuttle demo the live vertex and index buffers level off at about 300 MB after five minutes (`MAPLIBRE_IVI_STATS=1` logs them).
 
-glibc's malloc, however, raises its mmap threshold each time a large block is freed. Later large buffers then go into the heap, which fragments and does not shrink. Without a fix the shell grew by 150–300 MB an hour, to more than 2 GB after six hours (issue [#64](https://github.com/dkastl/maplibre-ivi/issues/64)). Fewer malloc arenas (`MALLOC_ARENA_MAX`) do not help.
+The process most likely keeps memory that has already been freed. glibc's malloc maps large blocks separately, but when it frees such a block it raises its threshold to that block's size (up to 32 MB). Later large buffers then go into the heap, which fragments and does not shrink. Without a fix the shell grew by 150–300 MB an hour, to more than 2 GB after six hours (issue [#64](https://github.com/dkastl/maplibre-ivi/issues/64)). Fewer malloc arenas (`MALLOC_ARENA_MAX`) do not help.
 
-A fixed threshold returns every block above it to the system when it is freed:
+A fixed threshold (glibc only; musl ignores it) maps every block of that size or larger separately and returns it to the system when it is freed:
 
 ```bash
 MALLOC_MMAP_THRESHOLD_=131072 homescreen ...
 ```
 
-`tools/run-example.sh` sets it. On a target, set it where the shell is started (for example the systemd unit). With it, the demo stays at 1.0–1.25 GB over two hours. A slower rise of about 100 MB an hour remains and is still open in #64.
+`tools/run-example.sh` sets it; pass another value to override it. On a target, set it where the shell is started (for example the systemd unit). With it, the demo stays at 1.0–1.25 GB over two hours. A slower rise of about 100 MB an hour remains and is still open in #64. Each block of 128 KB or more now costs its own `mmap` and `munmap`; in the demo that made no measurable difference (9.3 against 9.2 frames a second, 108 against 109 ms a frame).
 
 ## Not in the first version
 
