@@ -104,8 +104,8 @@ CENTRE_BUNDLE=/work/crew-bundle CENTRE_PIXEL_RATIO=1.5 TZ=Asia/Tokyo \
   in one picture, the cluster on top.
 - `SECONDS_RUN=120` stops after two minutes, with screenshots at `SHOTS`
   seconds (default 30 and 60) in `OUT_DIR` (default `/work/out-two`).
-- Both maps render on the CPU in the container (llvmpipe). Two maps at once
-  are slow there, but both keep up with the drive.
+- Both maps render on the CPU in the container (llvmpipe), so frame rates
+  there say nothing about a car's GPU.
 - MapLibre Native throws C++ exceptions inside the plugin, for example for
   each font range the server does not have. Without the fix for #72 they
   went through the shell's C++ runtime and corrupted the heap, and a map

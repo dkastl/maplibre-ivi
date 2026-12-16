@@ -43,6 +43,7 @@ export XDG_RUNTIME_DIR
 
 case "$MODE" in drive|route|shuttle) ;; *) echo "MODE must be drive, route or shuttle"; exit 1 ;; esac
 [[ $SECONDS_RUN =~ ^[0-9]+$ ]] || { echo "SECONDS_RUN must be a number"; exit 1; }
+[[ $SHOTS =~ ^[0-9\ ]*$ ]] || { echo "SHOTS must be numbers"; exit 1; }
 for b in "$BUNDLE" "$CENTRE_BUNDLE"; do
   [ -d "$b/data/flutter_assets" ] || { echo "no bundle at $b"; exit 1; }
 done
@@ -64,7 +65,8 @@ cleanup() {
     [ -n "$pid" ] && kill "$pid" 2>/dev/null || true
   done
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 130' INT TERM
 
 # The cluster above the centre display, as one picture in screenshots. Each
 # app goes full screen on its own output, found by its app id.
@@ -127,18 +129,21 @@ CENTRE_ARGS=(--app-id maplibre-ivi-centre -w 1920 --height 1080)
 CENTRE_PID=$!
 echo "cluster ($MODE) and centre display started; logs in $OUT_DIR"
 
+# Stops when one shell exits; cleanup stops the other.
+running() {
+  kill -0 "$CLUSTER_PID" 2>/dev/null || { echo "the cluster exited; see $OUT_DIR/cluster.log"; return 1; }
+  kill -0 "$CENTRE_PID" 2>/dev/null || { echo "the centre app exited; see $OUT_DIR/centre.log"; return 1; }
+}
 if [ "$SECONDS_RUN" = 0 ]; then
-  wait "$CENTRE_PID" "$CLUSTER_PID" 2>/dev/null || true
+  wait -n "$CENTRE_PID" "$CLUSTER_PID" 2>/dev/null || true
+  running || exit 1
   exit 0
 fi
 start=$SECONDS
 for t in $SHOTS; do
   [ "$t" -le "$SECONDS_RUN" ] || break
-  while [ $((SECONDS - start)) -lt "$t" ]; do sleep 1; done
-  for pid in "$CLUSTER_PID" "$CENTRE_PID"; do
-    kill -0 "$pid" 2>/dev/null || { echo "a shell exited before ${t}s"; exit 1; }
-  done
+  while [ $((SECONDS - start)) -lt "$t" ]; do running || exit 1; sleep 1; done
   grim "$OUT_DIR/screens-${t}s.png" 2>>"$OUT_DIR/grim.log" && echo "captured screens-${t}s.png"
 done
-while [ $((SECONDS - start)) -lt "$SECONDS_RUN" ]; do sleep 1; done
+while [ $((SECONDS - start)) -lt "$SECONDS_RUN" ]; do running || exit 1; sleep 1; done
 echo "logs in $OUT_DIR"
