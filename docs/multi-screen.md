@@ -75,7 +75,8 @@ The demo runs two processes on two outputs of one headless sway: the cluster
 (`--mode=shuttle`) on one output, 1920x720 by default, and an app for the
 centre display on a second output below it, 1920x1080 by default. Both
 read the vehicle signals from the same KUKSA databroker. The centre app
-hands the route and its stops to the cluster over the broker (`Vehicle.Cabin.Infotainment.Navigation.Route.GeoJSON`, see
+hands the route and its stops to the cluster over the broker
+(`Vehicle.Cabin.Infotainment.Navigation.Route.GeoJSON`, see
 [simulated drive](simulated-drive.md)), as an app on a real centre display
 would. Two processes means two engines and two texture registrars, so the
 registrar question above does not come up.
