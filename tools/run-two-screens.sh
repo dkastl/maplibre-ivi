@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# Runs the two-screen demo in headless sway (CPU rendering): the cluster on a
-# 1920x720 output and an app for the centre display on a 1920x1080 output
-# below it, each in its own ivi-homescreen process. Both read the vehicle
+# Runs the two-screen demo in headless sway (CPU rendering): the cluster on
+# one output and an app for the centre display on a second output below it, each in its own ivi-homescreen process. Both read the vehicle
 # signals from the same KUKSA databroker, so the centre app can hand a route
 # to the cluster (docs/multi-screen.md). For the container from
 # spike/wl-server; see docs/texture-plugin.md.
@@ -25,6 +24,11 @@ CENTRE_BUNDLE="${CENTRE_BUNDLE:-$BUNDLE}"
 # default (1.0).
 CENTRE_PIXEL_RATIO="${CENTRE_PIXEL_RATIO:-}"
 MODE="${MODE:-shuttle}"
+# The outputs' sizes in pixels, WIDTHxHEIGHT. The cluster is laid out for
+# 1920x720 and scales to other sizes; keep its 8:3 shape (1440x540,
+# 1280x480) so nothing is stretched.
+CLUSTER_SIZE="${CLUSTER_SIZE:-1920x720}"
+CENTRE_SIZE="${CENTRE_SIZE:-1920x1080}"
 LIBRARY="${MAPLIBRE_IVI_LIBRARY:-$WORK/plugin-build/libmaplibre_ivi.so}"
 KUKSA="${KUKSA_ADDRESS:-127.0.0.1:55555}"
 OUT_DIR="${OUT_DIR:-$WORK/out-two}"
@@ -32,11 +36,11 @@ OUT_DIR="${OUT_DIR:-$WORK/out-two}"
 # seconds, then the demo stops.
 SECONDS_RUN="${SECONDS_RUN:-0}"
 SHOTS="${SHOTS:-30 60}"
-# VNC shows one output and takes its input: the centre display by default
-# (HEADLESS-2), the cluster with VNC_OUTPUT=HEADLESS-1. No password: publish
-# the port on the host's loopback only (-p 127.0.0.1:5901:5900).
+# VNC: the centre display on VNC_PORT, the cluster on CLUSTER_VNC_PORT; each
+# takes the input for its own screen. No password: publish the ports on the
+# host's loopback only (-p 127.0.0.1:5901:5900 -p 127.0.0.1:5902:5901).
 VNC_PORT="${VNC_PORT:-}"
-VNC_OUTPUT="${VNC_OUTPUT:-HEADLESS-2}"
+CLUSTER_VNC_PORT="${CLUSTER_VNC_PORT:-}"
 VNC_ADDR="${VNC_ADDR:-0.0.0.0}"
 : "${XDG_RUNTIME_DIR:=/run/user/$(id -u)}"
 export XDG_RUNTIME_DIR
@@ -44,6 +48,14 @@ export XDG_RUNTIME_DIR
 case "$MODE" in drive|route|shuttle) ;; *) echo "MODE must be drive, route or shuttle"; exit 1 ;; esac
 [[ $SECONDS_RUN =~ ^[0-9]+$ ]] || { echo "SECONDS_RUN must be a number"; exit 1; }
 [[ $SHOTS =~ ^[0-9\ ]*$ ]] || { echo "SHOTS must be numbers"; exit 1; }
+for size in "$CLUSTER_SIZE" "$CENTRE_SIZE"; do
+  [[ $size =~ ^[1-9][0-9]*x[1-9][0-9]*$ ]] || { echo "screen sizes are WIDTHxHEIGHT, not $size"; exit 1; }
+done
+if [ -n "$VNC_PORT" ] && [ "$VNC_PORT" = "$CLUSTER_VNC_PORT" ]; then
+  echo "VNC_PORT and CLUSTER_VNC_PORT must differ"; exit 1
+fi
+CLUSTER_W="${CLUSTER_SIZE%x*}" CLUSTER_H="${CLUSTER_SIZE#*x}"
+CENTRE_W="${CENTRE_SIZE%x*}" CENTRE_H="${CENTRE_SIZE#*x}"
 for b in "$BUNDLE" "$CENTRE_BUNDLE"; do
   [ -d "$b/data/flutter_assets" ] || { echo "no bundle at $b"; exit 1; }
 done
@@ -55,13 +67,13 @@ fi
 # Sockets left by a container or machine restart: sway would not reuse them,
 # and the new one could not be told apart.
 if ! pgrep -x sway >/dev/null; then
-  rm -f "$XDG_RUNTIME_DIR"/wayland-* "$XDG_RUNTIME_DIR"/sway-ipc.* "$XDG_RUNTIME_DIR"/wayvncctl
+  rm -f "$XDG_RUNTIME_DIR"/wayland-* "$XDG_RUNTIME_DIR"/sway-ipc.* "$XDG_RUNTIME_DIR"/wayvncctl*
 fi
 rm -f "$OUT_DIR"/*.png
 
-SWAY_PID="" CLUSTER_PID="" CENTRE_PID="" VNC_PID=""
+SWAY_PID="" CLUSTER_PID="" CENTRE_PID="" VNC_PID="" CLUSTER_VNC_PID=""
 cleanup() {
-  for pid in "$CENTRE_PID" "$CLUSTER_PID" "$VNC_PID" "$SWAY_PID"; do
+  for pid in "$CENTRE_PID" "$CLUSTER_PID" "$VNC_PID" "$CLUSTER_VNC_PID" "$SWAY_PID"; do
     [ -n "$pid" ] && kill "$pid" 2>/dev/null || true
   done
 }
@@ -70,10 +82,10 @@ trap 'exit 130' INT TERM
 
 # The cluster above the centre display, as one picture in screenshots. Each
 # app goes full screen on its own output, found by its app id.
-cat > "$OUT_DIR/sway.conf" <<'EOF'
+cat > "$OUT_DIR/sway.conf" <<EOF
 default_border none
-output HEADLESS-1 resolution 1920x720 position 0 0
-output HEADLESS-2 resolution 1920x1080 position 0 720
+output HEADLESS-1 resolution $CLUSTER_SIZE position 0 0
+output HEADLESS-2 resolution $CENTRE_SIZE position 0 $CLUSTER_H
 workspace 1 output HEADLESS-1
 workspace 2 output HEADLESS-2
 assign [app_id="maplibre-ivi-cluster"] workspace 1
@@ -103,10 +115,18 @@ DISPLAY_NAME="$(basename "$DISPLAY_NAME")"
 export WAYLAND_DISPLAY="$DISPLAY_NAME"
 echo "sway display: $DISPLAY_NAME"
 
+# Each wayvnc needs its own control socket.
 if [ -n "$VNC_PORT" ]; then
-  wayvnc -o "$VNC_OUTPUT" "$VNC_ADDR" "$VNC_PORT" > "$OUT_DIR/wayvnc.log" 2>&1 &
+  wayvnc -S "$XDG_RUNTIME_DIR/wayvncctl" -o HEADLESS-2 "$VNC_ADDR" "$VNC_PORT" \
+    > "$OUT_DIR/wayvnc.log" 2>&1 &
   VNC_PID=$!
-  echo "VNC on port $VNC_PORT ($VNC_OUTPUT)"
+  echo "VNC on port $VNC_PORT (centre display)"
+fi
+if [ -n "$CLUSTER_VNC_PORT" ]; then
+  wayvnc -S "$XDG_RUNTIME_DIR/wayvncctl-cluster" -o HEADLESS-1 "$VNC_ADDR" "$CLUSTER_VNC_PORT" \
+    > "$OUT_DIR/wayvnc-cluster.log" 2>&1 &
+  CLUSTER_VNC_PID=$!
+  echo "VNC on port $CLUSTER_VNC_PORT (cluster)"
 fi
 
 # A fixed mmap threshold returns freed GL buffers to the system (issue #64,
@@ -116,13 +136,13 @@ SHELL_ENV=(env MESA_LOADER_DRIVER_OVERRIDE=llvmpipe
   MAPLIBRE_IVI_LIBRARY="$LIBRARY" KUKSA_ADDRESS="$KUKSA")
 
 "${SHELL_ENV[@]}" "$HOMESCREEN" -b "$BUNDLE" --backend=wayland-egl \
-  --app-id maplibre-ivi-cluster -w 1920 --height 720 --dart-arg="--mode=$MODE" \
+  --app-id maplibre-ivi-cluster -w "$CLUSTER_W" --height "$CLUSTER_H" --dart-arg="--mode=$MODE" \
   > "$OUT_DIR/cluster.log" 2>&1 &
 CLUSTER_PID=$!
 # One shell at a time: two first frames at once on the CPU make both slow.
 sleep 3
 
-CENTRE_ARGS=(--app-id maplibre-ivi-centre -w 1920 --height 1080)
+CENTRE_ARGS=(--app-id maplibre-ivi-centre -w "$CENTRE_W" --height "$CENTRE_H")
 [ -n "$CENTRE_PIXEL_RATIO" ] && CENTRE_ARGS+=(-p "$CENTRE_PIXEL_RATIO")
 "${SHELL_ENV[@]}" "$HOMESCREEN" -b "$CENTRE_BUNDLE" --backend=wayland-egl \
   "${CENTRE_ARGS[@]}" > "$OUT_DIR/centre.log" 2>&1 &
