@@ -73,9 +73,9 @@ ivi-homescreen offers three ways. They differ in how many Flutter engines run.
 
 The demo runs two processes on two outputs of one headless sway: the cluster
 (`--mode=shuttle`) on one output, 1920x720 by default, and an app for the
-centre display on a second output below it, 1920x1080 by default. Both read the vehicle signals from the same KUKSA
-databroker. The centre app hands the route and its stops to the cluster over
-the broker (`Vehicle.Cabin.Infotainment.Navigation.Route.GeoJSON`, see
+centre display on a second output below it, 1920x1080 by default. Both
+read the vehicle signals from the same KUKSA databroker. The centre app
+hands the route and its stops to the cluster over the broker (`Vehicle.Cabin.Infotainment.Navigation.Route.GeoJSON`, see
 [simulated drive](simulated-drive.md)), as an app on a real centre display
 would. Two processes means two engines and two texture registrars, so the
 registrar question above does not come up.
@@ -108,8 +108,12 @@ CENTRE_BUNDLE=/work/crew-bundle CENTRE_PIXEL_RATIO=1.5 TZ=Asia/Tokyo \
 - `CLUSTER_SIZE` and `CENTRE_SIZE` set the outputs' sizes, for example
   `CLUSTER_SIZE=1280x480 CENTRE_SIZE=1280x800` to fit both VNC windows on a
   laptop. The cluster scales its layout to its size; keep its 8:3 shape so
-  nothing is stretched. While the demo runs, sway can resize an output
-  (`swaymsg output HEADLESS-1 resolution 1440x540`), and the app follows.
+  nothing is stretched. While the demo runs, sway can resize an output and
+  the app follows; move the centre display to the cluster's new height too:
+  `swaymsg output HEADLESS-1 resolution 1440x540` and
+  `swaymsg output HEADLESS-2 position 0 540`.
+- `wayvncctl` controls the centre display's VNC;
+  `wayvncctl -S $XDG_RUNTIME_DIR/wayvncctl-cluster` the cluster's.
 - `SECONDS_RUN=120` stops after two minutes, with screenshots at `SHOTS`
   seconds (default 30 and 60) in `OUT_DIR` (default `/work/out-two`).
 - Both maps render on the CPU in the container (llvmpipe), so frame rates

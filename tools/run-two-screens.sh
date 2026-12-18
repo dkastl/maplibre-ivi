@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Runs the two-screen demo in headless sway (CPU rendering): the cluster on
-# one output and an app for the centre display on a second output below it, each in its own ivi-homescreen process. Both read the vehicle
-# signals from the same KUKSA databroker, so the centre app can hand a route
-# to the cluster (docs/multi-screen.md). For the container from
+# one output and an app for the centre display on a second output below
+# it, each in its own ivi-homescreen process. Both read the vehicle signals
+# from the same KUKSA databroker, so the centre app can hand a route to the
+# cluster (docs/multi-screen.md). For the container from
 # spike/wl-server; see docs/texture-plugin.md.
 #
 #   tools/run-two-screens.sh
@@ -50,6 +51,9 @@ case "$MODE" in drive|route|shuttle) ;; *) echo "MODE must be drive, route or sh
 [[ $SHOTS =~ ^[0-9\ ]*$ ]] || { echo "SHOTS must be numbers"; exit 1; }
 for size in "$CLUSTER_SIZE" "$CENTRE_SIZE"; do
   [[ $size =~ ^[1-9][0-9]*x[1-9][0-9]*$ ]] || { echo "screen sizes are WIDTHxHEIGHT, not $size"; exit 1; }
+done
+for port in "$VNC_PORT" "$CLUSTER_VNC_PORT"; do
+  [[ -z $port || $port =~ ^[0-9]+$ ]] || { echo "VNC ports must be numbers, not $port"; exit 1; }
 done
 if [ -n "$VNC_PORT" ] && [ "$VNC_PORT" = "$CLUSTER_VNC_PORT" ]; then
   echo "VNC_PORT and CLUSTER_VNC_PORT must differ"; exit 1
