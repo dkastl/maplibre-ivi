@@ -10,7 +10,7 @@ and grass are filled with invented trees on an irregular grid, dense in
 woods and sparse on grass; never on water, roads or buildings. The same
 input always gives the same trees.
 
-    uv run demo/trees/trees.py --bbox WEST,SOUTH,EAST,NORTH \
+    uv run demo/trees/trees.py --bbox=WEST,SOUTH,EAST,NORTH \
         --cache demo/trees/cache --out demo/trees/out
 
 Output: trees.geojsonl (one point per line, for tippecanoe) with the
@@ -44,7 +44,7 @@ node[natural=tree]({b});way[natural=tree_row]({b});
 wr[natural~"^(wood|scrub|water)$"]({b});wr[landuse~"^(forest|grass)$"]({b});
 wr[leisure~"^(park|garden|pitch)$"]({b});
 way[highway]({b});way[railway=rail]({b});wr[building]({b});
-);out tags geom;"""
+);out geom;"""
 
 # Grid spacing in metres, and the share of grid cells with a tree.
 CELL = 9.0
@@ -54,6 +54,8 @@ ROW_SPACING = 8.0
 ROAD = {"motorway": 9, "trunk": 11, "primary": 10, "secondary": 8,
         "tertiary": 6, "residential": 4, "unclassified": 4, "service": 3}
 ROAD_DEFAULT = 1.5  # paths
+CONIFERS = {"Abies", "Cedrus", "Chamaecyparis", "Cryptomeria", "Juniperus",
+            "Metasequoia", "Picea", "Pinus", "Podocarpus", "Taxodium", "Taxus"}
 
 
 def fetch(bbox: str, cache: Path) -> dict:
@@ -102,8 +104,10 @@ def shape(element: dict, area: Area):
         if len(points) < 4 or points[0] != points[-1]:
             return None
         return make_valid(Polygon(points))
+    if "members" not in element:
+        raise SystemExit(f"relation {element.get('id')} came without its members")
     rings = {"outer": [], "inner": []}
-    for member in element.get("members", []):
+    for member in element["members"]:
         points = area.line(member.get("geometry") or [])
         if len(points) > 1 and member.get("role") in ("outer", "inner"):
             rings[member["role"]].append(LineString(points))
@@ -114,8 +118,10 @@ def shape(element: dict, area: Area):
 
 
 def conifer(tags: dict) -> bool:
-    return tags.get("leaf_type") == "needleleaved" or tags.get("genus") in (
-        "Pinus", "Cryptomeria", "Chamaecyparis", "Metasequoia", "Abies")
+    if "leaf_type" in tags:
+        return tags["leaf_type"] == "needleleaved"
+    genus = tags.get("genus") or tags.get("species", "").partition(" ")[0]
+    return genus in CONIFERS
 
 
 def trees(data: dict, area: Area) -> list[dict]:
@@ -251,6 +257,12 @@ def trunk(top, r):
     return pos, nor, faces
 
 
+def closed(faces: list[tuple]) -> bool:
+    """Whether every edge belongs to two faces."""
+    edges = Counter(frozenset((f[i], f[i - 1])) for f in faces for i in range(3))
+    return all(n == 2 for n in edges.values())
+
+
 def linear(colour: str) -> list[float]:
     def channel(i):
         c = int(colour[i:i + 2], 16) / 255
@@ -259,7 +271,10 @@ def linear(colour: str) -> list[float]:
 
 
 def glb(parts: list[tuple[str, str, tuple]]) -> bytes:
-    """A binary glTF with one primitive and material per (name, colour, mesh)."""
+    """A binary glTF with one primitive and material per (name, colour, mesh).
+
+    Open meshes are drawn from both sides, which doubles their vertices.
+    """
     blob_, views, accessors, primitives, materials = b"", [], [], [], []
     for name, colour, (pos, nor, faces) in parts:
         arrays = [
@@ -277,7 +292,7 @@ def glb(parts: list[tuple[str, str, tuple]]) -> bytes:
             accessors.append({"bufferView": len(views) - 1, "componentType": component,
                               "count": count, "type": kind, **extra})
             blob_ += data + b"\0" * (-len(data) % 4)
-        materials.append({"name": name, "doubleSided": True, "pbrMetallicRoughness": {
+        materials.append({"name": name, "doubleSided": not closed(faces), "pbrMetallicRoughness": {
             "baseColorFactor": linear(colour), "metallicFactor": 0}})
         primitives.append({"attributes": {"POSITION": first, "NORMAL": first + 1},
                            "indices": first + 2, "material": len(materials) - 1})
@@ -298,7 +313,7 @@ MODELS = {
     "broad": [
         ("trunk", "#8a6a4a", trunk(0.42, 0.035)),
         ("leaves", "#6fa65a", blob(0, 0.60, 0, 0.36, 0.33, 0.36)),
-        ("leaves-top", "#86ba68", blob(0.10, 0.79, 0.08, 0.24, 0.21, 0.24)),
+        ("leaves-top", "#86ba68", blob(0.10, 0.79, 0.08, 0.24, 0.2469, 0.24)),
     ],
     "conifer": [
         ("trunk", "#7a5c42", trunk(0.25, 0.03)),

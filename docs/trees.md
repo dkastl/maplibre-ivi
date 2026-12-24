@@ -5,6 +5,9 @@ models that buildings can hide.
 
 ![Driver's view by day: trees between the lanes, along the moat and in the park](images/trees-day.png)
 
+Picture: © OpenMapTiles © OpenStreetMap contributors;
+「3D都市モデル（Project PLATEAU）」（国土交通省）を加工して作成.
+
 They need a MapLibre Native with the glTF model layer and its OpenGL
 support, merged on 2026-12-11. The [branch with shadows](shadows.md) has it.
 The plugin's build finds the layer by itself and says so
@@ -23,7 +26,8 @@ demo/trees/build.sh
 It writes `trees.pmtiles` and two models to `demo/trees/out/`, for the area
 around the [Imperial Palace loop](simulated-drive.md#the-route-and-the-drive).
 Give another area as `WEST,SOUTH,EAST,NORTH`. Keep it small: the data comes
-from a public OpenStreetMap server (Overpass).
+from a public OpenStreetMap server (Overpass). The answer is kept in
+`demo/trees/cache/`; delete that folder to get newer data.
 
 Then point the app at the folder, or copy the files into the
 [offline data](offline.md) folder:
@@ -40,8 +44,8 @@ MAPLIBRE_IVI_TREES=/path/to/demo/trees/out homescreen -b /path/to/bundle
   grid, dense in woods and sparse on grass, and never on water, roads or
   buildings.
 
-Heights are invented for all of them. In the default area about a quarter of
-the 6,000 trees stand at real places. The property `mapped` tells them apart.
+Heights are invented for all of them. In the default area about a fifth of
+the 8,200 trees stand at real places. The property `mapped` tells them apart.
 
 ## Limits
 
@@ -53,5 +57,6 @@ the 6,000 trees stand at real places. The property `mapped` tells them apart.
 ## Licence
 
 The points are derived from OpenStreetMap: © OpenStreetMap contributors,
-[ODbL](https://opendatacommons.org/licenses/odbl/). The models are made by
+[ODbL](https://opendatacommons.org/licenses/odbl/). If you pass `trees.pmtiles`
+on, offer it under the ODbL and keep the credit. The models are made by
 `trees.py` and come under this repository's licence.

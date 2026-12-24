@@ -3,6 +3,8 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:maplibre_ivi_example/plateau.dart';
+import 'package:maplibre_ivi_example/route_view.dart';
 import 'package:maplibre_ivi_example/themes.dart';
 import 'package:maplibre_ivi_example/trees.dart';
 
@@ -30,6 +32,23 @@ void main() {
     final Map<String, dynamic> style = _style();
     addTrees(style);
     expect(style, _style());
+  }, skip: treesFolder != null ? 'this machine has trees' : false);
+
+  test('with PLATEAU buildings and the route: the shade lies below both', () {
+    final Map<String, dynamic> style = _style();
+    usePlateauBuildings(style, tiles: 'pmtiles://file:///tmp/b.pmtiles');
+    addTrees(style, folder: '/tmp');
+    addRouteLayers(style);
+    final List<String> ids = <String>[
+      for (final Map<String, dynamic> l in _layers(style)) l['id'] as String,
+    ];
+    final int shade = ids.indexOf('tree-shade');
+    final int route = ids.indexOf('route-ahead');
+    final int buildings = ids.indexOf('plateau-building-3d');
+    expect(shade, greaterThan(0));
+    expect(shade, lessThan(route));
+    expect(route, lessThan(buildings));
+    expect(buildings, lessThan(ids.indexOf('trees')));
   });
 
   test('shade goes below the buildings, trees right above them', () {

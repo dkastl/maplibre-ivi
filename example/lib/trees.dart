@@ -7,6 +7,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
+
 import 'offline.dart';
 import 'themes.dart';
 
@@ -15,9 +17,20 @@ import 'themes.dart';
 final String? treesFolder = () {
   final String? dir = Platform.environment['MAPLIBRE_IVI_TREES'] ?? offlineData;
   if (dir == null || dir.isEmpty) return null;
-  return File('$dir/trees.pmtiles').existsSync()
-      ? Directory(dir).absolute.path
-      : null;
+  final List<String> missing = <String>[
+    for (final String f in <String>[
+      'trees.pmtiles',
+      'tree-broad.glb',
+      'tree-conifer.glb',
+    ])
+      if (!File('$dir/$f').existsSync()) f,
+  ];
+  if (missing.isEmpty) return Directory(dir).absolute.path;
+  // The offline folder may well come without trees; half of them is a slip.
+  if (missing.length < 3 || dir != offlineData) {
+    debugPrint('no trees: ${missing.join(', ')} not in $dir');
+  }
+  return null;
 }();
 
 /// Leaf colours (lower and upper crown) and trunk per theme.
@@ -62,15 +75,15 @@ void addTrees(Map<String, dynamic> style, {MapTheme? theme, String? folder}) {
         'circle-color': '#10202a',
         'circle-opacity': theme == MapTheme.night ? 0.35 : 0.22,
         'circle-blur': 0.5,
-        // About 4 metres on the ground (2 px a metre at zoom 18, Tokyo).
+        // About 4 metres on the ground in radius (4 px a metre at zoom 18, Tokyo).
         'circle-radius': <dynamic>[
           'interpolate',
           <dynamic>['exponential', 2],
           <dynamic>['zoom'],
           15,
-          1,
+          2,
           22,
-          128,
+          256,
         ],
       },
     })

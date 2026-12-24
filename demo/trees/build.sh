@@ -15,7 +15,7 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 bbox=${1:-139.738,35.668,139.776,35.697}
 
-uv run --quiet "$here/trees.py" --bbox "$bbox" \
+uv run --quiet "$here/trees.py" --bbox="$bbox" \
   --cache "$here/cache" --out "$here/out"
 
 # z14 and z15: the app draws trees from z14, and MapLibre overzooms z15. Every
