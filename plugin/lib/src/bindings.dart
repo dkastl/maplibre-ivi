@@ -175,6 +175,12 @@ class Bindings {
               int Function(Pointer<MlIviMap>, Pointer<Utf8>, Pointer<Utf8>)
             >('mlivi_map_set_geojson')
           : null,
+      setHaze = lib.providesSymbol('mlivi_map_set_haze')
+          ? lib.lookupFunction<
+              Void Function(Pointer<MlIviMap>, Float, Float, Float, Float),
+              void Function(Pointer<MlIviMap>, double, double, double, double)
+            >('mlivi_map_set_haze')
+          : null,
       features = lib.providesSymbol('mlivi_features')
           ? lib.lookupFunction<Uint32 Function(), int Function()>(
               'mlivi_features',
@@ -227,6 +233,8 @@ class Bindings {
   final int Function(Pointer<MlIviMap>, Pointer<Double>)? trackedPoint;
   final int Function(Pointer<MlIviMap>, Pointer<Utf8>, Pointer<Utf8>)?
   setGeoJson;
+  final void Function(Pointer<MlIviMap>, double, double, double, double)?
+  setHaze;
   final int Function() features;
   final void Function(Pointer<MlIviMap>) destroy;
   final Pointer<Utf8> Function() lastError;

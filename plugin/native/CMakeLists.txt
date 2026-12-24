@@ -38,6 +38,11 @@ file(STRINGS ${MLN_SOURCE_DIR}/include/mln/style/layers/fill_extrusion_layer.hpp
 if(MLIVI_SHADOW_API)
   set(MLIVI_WITH_SHADOWS ON)
 endif()
+# 3D terrain is a draft in MapLibre (see docs/terrain.md).
+set(MLIVI_WITH_TERRAIN OFF)
+if(EXISTS ${MLN_SOURCE_DIR}/include/mln/style/terrain.hpp)
+  set(MLIVI_WITH_TERRAIN ON)
+endif()
 set(MLN_WITH_PLUGINS ${MLIVI_WITH_GLTF} CACHE BOOL "" FORCE)
 add_subdirectory(${MLN_SOURCE_DIR} maplibre-native EXCLUDE_FROM_ALL)
 
@@ -59,7 +64,10 @@ endif()
 if(MLIVI_WITH_SHADOWS)
   target_compile_definitions(maplibre_ivi PRIVATE MLIVI_WITH_SHADOWS=1)
 endif()
-message(STATUS "maplibre_ivi: glTF model layer ${MLIVI_WITH_GLTF}, building shadows ${MLIVI_WITH_SHADOWS}")
+if(MLIVI_WITH_TERRAIN)
+  target_compile_definitions(maplibre_ivi PRIVATE MLIVI_WITH_TERRAIN=1)
+endif()
+message(STATUS "maplibre_ivi: glTF model layer ${MLIVI_WITH_GLTF}, building shadows ${MLIVI_WITH_SHADOWS}, 3D terrain ${MLIVI_WITH_TERRAIN}")
 # MapLibre is built without RTTI; our classes derive from its classes.
 target_compile_options(maplibre_ivi PRIVATE -fno-rtti)
 set_target_properties(maplibre_ivi PROPERTIES

@@ -158,6 +158,7 @@ class _MapPageState extends State<MapPage> {
     final String style = await drivingStyle(_style, theme: theme);
     if (mounted && _driving && theme == _theme) {
       setState(() => _mapStyle = style);
+      _camera?.haze = skyColor(theme);
     }
   }
 
@@ -198,6 +199,7 @@ class _MapPageState extends State<MapPage> {
     final String style = await drivingStyle(_style, theme: theme);
     if (mounted && _driving && theme == _theme) {
       setState(() => _mapStyle = style);
+      _camera?.haze = skyColor(theme);
     }
   }
 

@@ -102,6 +102,20 @@ void main() {
     }
   });
 
+  test('3D ground uses the elevation source, and only if there is one', () {
+    final Map<String, dynamic> style = _style();
+    expect(addTerrain(style, wanted: true), isFalse);
+    expect(style, _style());
+    addHillshade(style, tiles: 'x://y');
+    expect(addTerrain(style, wanted: false), isFalse);
+    expect(style.containsKey('terrain'), isFalse);
+    expect(addTerrain(style, wanted: true), isTrue);
+    expect(
+      (style['terrain'] as Map<String, dynamic>)['source'],
+      elevationSource,
+    );
+  });
+
   test('every route can be driven', () {
     for (final String asset in driveRoutes.values) {
       final DriveRoute route = DriveRoute.fromGeoJson(

@@ -539,6 +539,76 @@ struct MlIviMap {
   bool tracked_visible = false;
   uint64_t tracked_for = 0;  // the request tracked_screen answers
 
+  // Height of the drawn ground at a point, metres; 0 without 3D terrain or
+  // while its tiles are not there yet (map thread only).
+  double Ground(const mln::LatLng& point) const {
+#ifdef MLIVI_WITH_TERRAIN
+    return map->getTerrainElevation(point).value_or(0);
+#else
+    (void)point;
+    return 0;
+#endif
+  }
+
+  // The ground under the eye and under the point looked at, smoothed over
+  // time: in a bend the eye, behind the car, passes over the slope beside
+  // the road, and the view must not jump there. Map thread only.
+  std::optional<std::array<double, 2>> ground;
+  std::chrono::steady_clock::time_point ground_at;
+
+#ifdef MLIVI_WITH_TERRAIN
+  mln::Color haze;            // mlivi_map_set_haze
+  float haze_distance = 0;    // metres
+
+  // mlivi_map_look_at over 3D terrain (map thread only). The view keeps its
+  // shape and is laid along the slope: the eye is above the ground under it,
+  // the point looked at lies on the ground.
+  void LookAtOnTerrain(const mln::LatLng& eye, double up,
+                       const mln::LatLng& target) {
+    const std::array<double, 2> now{Ground(eye), Ground(target)};
+    const auto t = std::chrono::steady_clock::now();
+    const double dt = std::chrono::duration<double>(t - ground_at).count();
+    ground_at = t;
+    // Start afresh after a pause or a jump to another place.
+    if (!ground || dt > 2 || std::abs(now[1] - (*ground)[1]) > 60) {
+      ground = now;
+    } else {
+      const double k = 1 - std::exp(-dt / 0.5);
+      for (size_t i = 0; i < 2; ++i) (*ground)[i] += (now[i] - (*ground)[i]) * k;
+    }
+    constexpr double kRad = 3.14159265358979323846 / 180;
+    const double metres_per_degree = 111320;
+    const double cos_lat = std::cos(target.latitude() * kRad);
+    const double north = (target.latitude() - eye.latitude()) * metres_per_degree;
+    const double east =
+        (target.longitude() - eye.longitude()) * metres_per_degree * cos_lat;
+    const double flat = std::hypot(north, east);
+    // Never in the ground, nor so low that the view exceeds 84 degrees:
+    // MapLibre holds the tilt at 85, and the eye would move.
+    const double eye_z = std::max((*ground)[0] + up, now[0] + std::min(up, 3.0));
+    const double rise =
+        std::max(eye_z - (*ground)[1], flat / std::tan(84 * kRad));
+    const double distance = std::hypot(flat, rise);
+    // MapLibre's zoom for a camera at that distance from its centre.
+    const double height = map->getMapOptions().size().height;
+    const double fov = 0.6435011087932844;  // radians, MapLibre's default
+    const double pixels = height / 2 / std::tan(fov / 2);
+    const double world = 2 * 3.14159265358979323846 * 6378137 * cos_lat;
+    const double zoom = std::log2(world * pixels / (distance * 512));
+    map->jumpTo(mln::CameraOptions()
+                    .withCenter(target)
+                    .withCenterAltitude((*ground)[1])
+                    .withZoom(zoom)
+                    .withBearing(std::atan2(east, north) / kRad)
+                    .withPitch(std::atan2(flat, rise) / kRad));
+    // MapLibre takes the reach in distances to the centre, above 1.
+    map->setTerrainHaze(
+        haze, haze_distance > 0
+                  ? static_cast<float>(std::clamp(haze_distance / distance, 1.1, 1000.0))
+                  : 0.0f);
+  }
+#endif
+
   // Whether a point on the ground is in front of the camera (map thread
   // only). A point behind it still projects, to a mirrored place on screen,
   // and unprojecting that place leads back to it: test the side directly,
@@ -557,7 +627,9 @@ struct MlIviMap {
     const double sin_lat = std::sin(point.latitude() * kPi / 180);
     const double y =
         0.5 - std::log((1 + sin_lat) / (1 - sin_lat)) / (4 * kPi);
-    return (x - eye[0]) * fx + (y - eye[1]) * fy + (0 - eye[2]) * fz > 0;
+    const double z = Ground(point) / (2 * kPi * 6378137 *
+                                      std::cos(point.latitude() * kPi / 180));
+    return (x - eye[0]) * fx + (y - eye[1]) * fy + (z - eye[2]) * fz > 0;
   }
 
   // Projects the tracked point with the current camera (map thread only).
@@ -566,7 +638,11 @@ struct MlIviMap {
     std::array<double, 4> screen{};
     bool visible = false;
     if (tracked) {
+#ifdef MLIVI_WITH_TERRAIN
+      const mln::ScreenCoordinate p = map->pixelForLatLngOnTerrain(*tracked);
+#else
       const mln::ScreenCoordinate p = map->pixelForLatLng(*tracked);
+#endif
       const mln::CameraOptions camera = map->getCameraOptions();
       screen = {p.x, p.y, camera.bearing.value_or(0),
                 camera.pitch.value_or(0)};
@@ -808,11 +884,27 @@ static bool RegisterModelLayer() {
 
 extern "C" {
 
+MLIVI_EXPORT void mlivi_map_set_haze(MlIviMap* m, float red, float green,
+                                     float blue, float distance) MLIVI_NOEXCEPT {
+#ifdef MLIVI_WITH_TERRAIN
+  if (m == nullptr) return;
+  m->Post([=] {
+    m->haze = mln::Color(red, green, blue, 1.0f);
+    m->haze_distance = distance;
+  });
+#else
+  (void)m, (void)red, (void)green, (void)blue, (void)distance;
+#endif
+}
+
 MLIVI_EXPORT uint32_t mlivi_features(void) MLIVI_NOEXCEPT {
   uint32_t features = 0;
   if (RegisterModelLayer()) features |= MLIVI_FEATURE_MODELS;
 #ifdef MLIVI_WITH_SHADOWS
   features |= MLIVI_FEATURE_SHADOWS;
+#endif
+#ifdef MLIVI_WITH_TERRAIN
+  features |= MLIVI_FEATURE_TERRAIN;
 #endif
   return features;
 }
@@ -966,6 +1058,13 @@ MLIVI_EXPORT void mlivi_map_look_at(MlIviMap* m, double eye_latitude,
                                     double target_longitude) MLIVI_NOEXCEPT {
   if (m == nullptr) return;
   m->Post([=] {
+#ifdef MLIVI_WITH_TERRAIN
+    if (m->map->getStyle().getTerrain() != nullptr) {
+      m->LookAtOnTerrain({eye_latitude, eye_longitude}, eye_altitude,
+                         {target_latitude, target_longitude});
+      return;
+    }
+#endif
     mln::FreeCameraOptions camera;
     camera.setLocation(
         mln::LatLngAltitude{{eye_latitude, eye_longitude}, eye_altitude});

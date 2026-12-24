@@ -20,6 +20,10 @@ final bool mapDrawsModels = Bindings.instance.features() & 1 != 0;
 /// MapLibre drops the whole layer over a property it doesn't know.
 final bool mapDrawsShadows = Bindings.instance.features() & 2 != 0;
 
+/// Whether it draws 3D terrain (the style's `terrain`, a draft in MapLibre
+/// Native). Without it, the ground is flat.
+final bool mapDrawsTerrain = Bindings.instance.features() & 4 != 0;
+
 /// Where a map showed a tracked point: see
 /// [MapLibreMapController.trackedPoint].
 class TrackedPoint {
@@ -144,6 +148,13 @@ class MapLibreMapController {
       targetLongitude,
     );
     return true;
+  }
+
+  /// Haze over distant 3D terrain, towards [color], from the next [lookAt]
+  /// on; complete at [distance] metres from the eye, 0 for none.
+  void setHaze(Color color, double distance) {
+    if (!isReady) return;
+    Bindings.instance.setHaze?.call(_map, color.r, color.g, color.b, distance);
   }
 
   /// Sets the data of the style's GeoJSON source [sourceId] to [geojson]

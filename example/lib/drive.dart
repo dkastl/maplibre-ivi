@@ -129,6 +129,16 @@ class DriverCamera {
 
   MapView _view;
 
+  /// The colour distant hills fade into, if the map draws 3D terrain.
+  set haze(Color c) {
+    _haze = c;
+    _hazeGeneration = -1;
+    _wake();
+  }
+
+  Color? _haze;
+  int _hazeGeneration = -1; // the map [_haze] was sent to
+
   /// The geometry on the way to [view]'s, smoothed over time.
   ViewGeometry _geometry;
 
@@ -353,6 +363,10 @@ class DriverCamera {
     // Not ready: keep ticking until the map is there.
     if (!controller.isReady) return;
     _generation = controller.generation;
+    if (_haze case final Color c when _hazeGeneration != _generation) {
+      controller.setHaze(c, hazeDistance);
+      _hazeGeneration = _generation;
+    }
     final Duration now = _clock.elapsed;
     final double playAt = _nowMs - _delayMs;
     final VehicleState s = _at(playAt);
@@ -609,7 +623,10 @@ Future<String> _makeDrivingStyle(String baseUrl, MapTheme? theme) async {
       );
     }
     addHillshade(style, theme: theme);
-    if (mapDrawsModels) addTrees(style, theme: theme);
+    // The model layer doesn't lift its models onto the terrain yet: trees
+    // would stand at sea level, inside the hills.
+    final bool terrain = mapDrawsTerrain && addTerrain(style);
+    if (mapDrawsModels && !terrain) addTrees(style, theme: theme);
     addRouteLayers(style, font: font);
 
     // A new file each time: nothing else can be writing it or have made it.

@@ -74,7 +74,8 @@ MLIVI_EXPORT void mlivi_map_ease_to(MlIviMap* map, double latitude,
                                     double bearing, double pitch,
                                     uint32_t duration_ms) MLIVI_NOEXCEPT;
 /* Free camera: the eye at (eye_latitude, eye_longitude), eye_altitude
- * metres above the ground, looking at a point on the ground. For a chase
+ * metres above the ground, looking at a point on the ground. With 3D
+ * terrain in the style, both rise and fall with the land (smoothed). For a chase
  * camera close behind a vehicle. Gestures afterwards work as usual. Added
  * after the first version: check for the symbol. */
 MLIVI_EXPORT void mlivi_map_look_at(MlIviMap* map, double eye_latitude,
@@ -116,12 +117,21 @@ MLIVI_EXPORT void mlivi_map_bearing_by(MlIviMap* map, double degrees) MLIVI_NOEX
 /* Unregisters the texture, stops the map thread and frees everything. */
 MLIVI_EXPORT void mlivi_map_destroy(MlIviMap* map) MLIVI_NOEXCEPT;
 
+/* Haze over distant 3D terrain, towards a colour (each part 0 to 1), from
+ * the next mlivi_map_look_at on. It is complete at distance metres from the
+ * eye; 0 turns it off. MapLibre draws it only in steep views (tilted 60
+ * degrees and more). Without 3D terrain it does nothing. Added after the
+ * first version: check for the symbol. */
+MLIVI_EXPORT void mlivi_map_set_haze(MlIviMap* map, float red, float green,
+                                     float blue, float distance) MLIVI_NOEXCEPT;
+
 /* What the MapLibre Native inside can draw beyond the usual layers, as
  * MLIVI_FEATURE_* bits. Check before using them in a style: MapLibre drops
  * a whole layer over one property it doesn't know. Added after the first
  * version: check for the symbol. */
 #define MLIVI_FEATURE_MODELS 1u  /* layers of type "gltf" */
 #define MLIVI_FEATURE_SHADOWS 2u /* fill-extrusion-shadow-* properties */
+#define MLIVI_FEATURE_TERRAIN 4u /* the style's "terrain" */
 MLIVI_EXPORT uint32_t mlivi_features(void) MLIVI_NOEXCEPT;
 
 /* The last error on this thread, or "". */

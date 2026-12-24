@@ -175,7 +175,9 @@ class _ClusterPageState extends State<ClusterPage> {
   void _loadStyle() {
     final MapTheme theme = _theme;
     drivingStyle(themeBaseStyle, theme: theme).then((String url) {
-      if (mounted && theme == _theme) setState(() => _style = url);
+      if (!mounted || theme != _theme) return;
+      setState(() => _style = url);
+      _camera.haze = skyColor(theme);
     });
   }
 

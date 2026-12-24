@@ -50,6 +50,24 @@ const String elevationAttribution =
 /// The id of the elevation source in the style.
 const String elevationSource = 'elevation';
 
+/// Lifts the ground of [style] into 3D, with the source [addHillshade] added.
+/// MAPLIBRE_IVI_TERRAIN=0 keeps it flat. Returns whether it did.
+///
+/// Only for a MapLibre Native that draws terrain (`mapDrawsTerrain`).
+bool addTerrain(Map<String, dynamic> style, {bool? wanted}) {
+  final bool on = wanted ?? Platform.environment['MAPLIBRE_IVI_TERRAIN'] != '0';
+  final Map<String, dynamic> sources = style['sources'] as Map<String, dynamic>;
+  if (!on || !sources.containsKey(elevationSource)) return false;
+  style['terrain'] = <String, dynamic>{
+    'source': elevationSource,
+    'exaggeration': 1,
+  };
+  return true;
+}
+
+/// How far one sees over 3D terrain before it is lost in the haze, metres.
+const double hazeDistance = 45000;
+
 /// Slope colours per theme: away from the sun, towards it, and how strong.
 const Map<MapTheme, (String, String, double)> _shades =
     <MapTheme, (String, String, double)>{
