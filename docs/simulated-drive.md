@@ -419,6 +419,10 @@ normal demo, the theme button in the toolbar chooses the theme for driving
 cluster starts at night, the normal demo by day; `MAPLIBRE_IVI_THEME=day`,
 `night` or `golden` chooses the start theme.
 
+### Aerial photo
+
+A third button shows the land as an [aerial photo](aerial-photo.md).
+
 ### Map views
 
 The button left of the theme button (in the normal demo, right of it in the
