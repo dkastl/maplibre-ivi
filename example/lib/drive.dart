@@ -157,10 +157,8 @@ class DriverCamera {
     final (double x, double y) = r.line.toXY(s.latitude, s.longitude);
     final RouteMatch m = r.line.match(x, y);
     if (m.distance > 30) return false;
-    final double before = 50 + s.speed; // about 2 s more at speed
-    return r.tunnels.any(
-      ((double, double) t) => m.along > t.$1 - before && m.along < t.$2 + 50,
-    );
+    // Before it: about 2 s more at speed.
+    return r.nearTunnel(m.along, before: 50 + s.speed, after: 50);
   }
 
   /// The tunnel lines, a point every 10 metres.

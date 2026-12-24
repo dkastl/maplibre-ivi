@@ -83,7 +83,7 @@ void _dashTunnels(Map<String, dynamic> style) {
     }
     final Map<String, dynamic> paint =
         (layer['paint'] ??= <String, dynamic>{}) as Map<String, dynamic>;
-    // Railways and paths are dashed already.
+    // Paths are dashed already.
     paint['line-dasharray'] ??= <num>[1.2, 0.8];
   }
 }

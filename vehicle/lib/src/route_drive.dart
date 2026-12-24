@@ -55,7 +55,7 @@ class DriveRoute {
   DriveRoute(
     List<(double, double)> points, {
     List<StopPoint> stops = const [],
-    this.tunnels = const <(double, double)>[],
+    List<(double, double)> tunnels = const <(double, double)>[],
     bool? loop,
   }) : loop = loop ?? _endMeetsStart(points),
        _points = (loop ?? _endMeetsStart(points))
@@ -74,6 +74,11 @@ class DriveRoute {
     if (line.length == 0) {
       throw ArgumentError('a route needs points apart from each other');
     }
+    this.tunnels = <(double, double)>[
+      for (final (double from, double to) in tunnels)
+        // Also false for NaN.
+        if (from >= 0 && from < to && to <= line.length) (from, to),
+    ];
     this.stops = <RouteStop>[for (final StopPoint p in stops) _place(p)]
       ..sort((RouteStop a, RouteStop b) => a.along.compareTo(b.along));
   }
@@ -84,8 +89,20 @@ class DriveRoute {
   /// The route in metres.
   late final RouteLine line;
 
-  /// The tunnels: from and to, in metres along the route.
-  final List<(double, double)> tunnels;
+  /// The tunnels: from and to, in metres along the route. Any that don't
+  /// lie on it are left out, as is one across the start of a loop.
+  late final List<(double, double)> tunnels;
+
+  /// Whether the place [along] the route is in a tunnel, less than [before]
+  /// metres before one or less than [after] metres after one.
+  bool nearTunnel(double along, {double before = 0, double after = 0}) =>
+      tunnels.any(((double, double) t) {
+        final double ahead = line.forward(along, t.$1);
+        final double behind = line.forward(t.$2, along);
+        return along >= t.$1 && along <= t.$2 ||
+            ahead >= 0 && ahead < before ||
+            behind >= 0 && behind < after;
+      });
 
   /// The stops, in route order.
   late final List<RouteStop> stops;
@@ -155,7 +172,9 @@ class DriveRoute {
           }
           if (props is Map<String, dynamic> && props['tunnels'] is List) {
             for (final dynamic t in props['tunnels'] as List<dynamic>) {
-              tunnels.add(((t[0] as num).toDouble(), (t[1] as num).toDouble()));
+              if (t case [final num from, final num to]) {
+                tunnels.add((from.toDouble(), to.toDouble()));
+              }
             }
           }
           node = node['geometry'];

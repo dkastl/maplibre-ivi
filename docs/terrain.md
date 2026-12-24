@@ -35,7 +35,7 @@ tools/run-example.sh
 ## The camera
 
 The camera keeps its place behind the car, measured from the ground: it
-rises and falls with the land, smoothed over half a second, and never comes
+rises and falls with the land, smoothed over about half a second, and never comes
 closer to a slope than 3 m. Distant hills fade into the colour of the sky.
 
 ## Tunnels
@@ -49,9 +49,11 @@ the hill, and a car on it would climb the hill.
   `"tunnels": [[310, 415]]` in the properties of its GeoJSON feature. They
   are entered by hand for now.
 - In a tunnel, the car's height runs straight from one entrance to the other.
+  The map has to have loaded the ground at both once; until then it takes the
+  hill's height, which can happen in a long tunnel.
 - The low view rises to the view from above before the entrance and comes
   back down after the exit.
-- Roads in tunnels are dashed.
+- Roads and railways in tunnels are dashed.
 
 Bridges have the opposite problem and are not handled: the road follows the
 valley floor.
