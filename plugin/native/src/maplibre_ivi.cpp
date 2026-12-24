@@ -32,6 +32,9 @@
 #include <mln/util/run_loop.hpp>
 #include <mln/util/timer.hpp>
 #include <mln/util/unitbezier.hpp>
+#ifdef MLIVI_WITH_GLTF
+#include <gltf_layer.hpp>
+#endif
 
 #include <array>
 #include <cstdio>
@@ -783,7 +786,36 @@ void MapThread(MlIviMap* m, MlIviMapOptions options, std::string style_url,
 
 }  // namespace
 
+// Registers MapLibre's glTF model layer ("type": "gltf") for all maps, once,
+// before the first style loads. False if this build can't draw models.
+static bool RegisterModelLayer() {
+#ifdef MLIVI_WITH_GLTF
+  static const bool registered = [] {
+    char error[256]{};
+    const auto status =
+        mln_gltf_layer_register(mln_plugin_register_v1, error, sizeof(error));
+    if (status != MLN_PLUGIN_STATUS_OK) {
+      std::fprintf(stderr, "maplibre_ivi: no glTF model layer: %s\n", error);
+      return false;
+    }
+    return true;
+  }();
+  return registered;
+#else
+  return false;
+#endif
+}
+
 extern "C" {
+
+MLIVI_EXPORT uint32_t mlivi_features(void) MLIVI_NOEXCEPT {
+  uint32_t features = 0;
+  if (RegisterModelLayer()) features |= MLIVI_FEATURE_MODELS;
+#ifdef MLIVI_WITH_SHADOWS
+  features |= MLIVI_FEATURE_SHADOWS;
+#endif
+  return features;
+}
 
 MLIVI_EXPORT MlIviMap* mlivi_map_create(const MlIviMapOptions* options) MLIVI_NOEXCEPT {
   g_last_error.clear();
@@ -805,6 +837,8 @@ MLIVI_EXPORT MlIviMap* mlivi_map_create(const MlIviMapOptions* options) MLIVI_NO
     SetError("libihs_shared lacks texture support (needs ABI 1.27 or newer)");
     return nullptr;
   }
+
+  RegisterModelLayer();
 
   auto m = std::make_unique<MlIviMap>();
   m->pixel_ratio = options->pixel_ratio > 0 ? options->pixel_ratio : 1.0f;

@@ -116,6 +116,14 @@ MLIVI_EXPORT void mlivi_map_bearing_by(MlIviMap* map, double degrees) MLIVI_NOEX
 /* Unregisters the texture, stops the map thread and frees everything. */
 MLIVI_EXPORT void mlivi_map_destroy(MlIviMap* map) MLIVI_NOEXCEPT;
 
+/* What the MapLibre Native inside can draw beyond the usual layers, as
+ * MLIVI_FEATURE_* bits. Check before using them in a style: MapLibre drops
+ * a whole layer over one property it doesn't know. Added after the first
+ * version: check for the symbol. */
+#define MLIVI_FEATURE_MODELS 1u  /* layers of type "gltf" */
+#define MLIVI_FEATURE_SHADOWS 2u /* fill-extrusion-shadow-* properties */
+MLIVI_EXPORT uint32_t mlivi_features(void) MLIVI_NOEXCEPT;
+
 /* The last error on this thread, or "". */
 MLIVI_EXPORT const char* mlivi_last_error(void) MLIVI_NOEXCEPT;
 

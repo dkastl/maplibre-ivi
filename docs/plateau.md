@@ -21,8 +21,9 @@ of the demo route, and the app can draw those instead.
 
 MapLibre Native draws 3D buildings only as `fill-extrusion` layers: one
 flat-topped block per polygon, from a base height to a top height. It has no
-3D Tiles support and no model (glTF) layer. So PLATEAU's own 3D Tiles can't be
-used, and neither can its LOD3 landmark meshes.
+3D Tiles support, so PLATEAU's own 3D Tiles can't be used. Since December 2026
+it has a layer for glTF models ([trees](trees.md) use it), but without textures;
+PLATEAU's LOD3 landmark meshes would first have to be converted.
 
 To come close to the LOD2 shapes anyway, every roof face of a building
 becomes its own block, from the ground to the height of that face. Roof faces
@@ -131,11 +132,12 @@ The tiles made here may be shared under CC BY 4.0 with that credit.
 ## Limits
 
 - Sloped and curved roofs are stairs, not slopes.
-- No LOD3: landmark details such as Tokyo Station's domes need a model layer,
-  which MapLibre Native doesn't have.
+- No LOD3: landmark details such as Tokyo Station's domes would have to be
+  converted to glTF models.
 - Outside the meshes built, there are no 3D buildings.
 - LOD1 and LOD0 fallbacks fill courtyards (their outlines lose inner rings)
   and use only a building's first LOD1 solid. Few buildings here need them.
 - The normal demo's map credit names PLATEAU whenever the tiles are set,
   also before driving, when its map doesn't draw them.
-- No textures, no trees, no bridges: only `bldg`.
+- No textures and no bridges: only `bldg`. Trees come from
+  [OpenStreetMap](trees.md).

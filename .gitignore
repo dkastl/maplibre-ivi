@@ -17,3 +17,5 @@ demo/plateau/out/
 __pycache__/
 demo/offline/cache/
 demo/offline/out/
+demo/trees/cache/
+demo/trees/out/
