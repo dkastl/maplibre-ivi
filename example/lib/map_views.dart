@@ -111,3 +111,31 @@ enum MapView {
     return values.where((MapView v) => v.name == name).firstOrNull ?? fallback;
   }
 }
+
+/// Switches the land between the drawn map and an aerial photo. Like the
+/// view and theme buttons, it shows what the map shows now.
+class PhotoButton extends StatelessWidget {
+  const PhotoButton({
+    super.key,
+    required this.photo,
+    required this.onPressed,
+    this.iconSize,
+    this.color,
+  });
+
+  final bool photo;
+  final VoidCallback onPressed;
+  final double? iconSize;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+    tooltip: photo
+        ? 'Aerial photo; tap for the drawn map'
+        : 'Drawn map; tap for the aerial photo',
+    onPressed: onPressed,
+    iconSize: iconSize,
+    color: color,
+    icon: Icon(photo ? Icons.satellite_alt : Icons.map),
+  );
+}

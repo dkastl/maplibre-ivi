@@ -17,6 +17,7 @@ import 'package:flutter/material.dart';
 import 'package:maplibre_ivi/maplibre_ivi.dart';
 import 'package:maplibre_ivi_vehicle/maplibre_ivi_vehicle.dart';
 
+import 'aerial.dart';
 import 'cluster_info.dart';
 import 'drive.dart';
 import 'map_views.dart';
@@ -114,6 +115,7 @@ class _ClusterPageState extends State<ClusterPage> {
   int? _doorsOpenedAt; // the stop where the doors opened, while there
   String? _style; // the themed driving style, once loaded
   MapTheme _theme = MapTheme.fromEnvironment(MapTheme.night);
+  bool _photo = startWithPhoto;
 
   // Notifiers instead of setState: only what changed repaints, the map and
   // the rest of the tree are not rebuilt. Rounded values notify only when
@@ -174,13 +176,21 @@ class _ClusterPageState extends State<ClusterPage> {
 
   void _loadStyle() {
     final MapTheme theme = _theme;
-    drivingStyle(themeBaseStyle, theme: theme).then((String url) {
-      if (mounted && theme == _theme) setState(() => _style = url);
+    final bool photo = _photo;
+    drivingStyle(themeBaseStyle, theme: theme, photo: photo).then((String url) {
+      if (mounted && theme == _theme && photo == _photo) {
+        setState(() => _style = url);
+      }
     });
   }
 
   void _nextTheme() {
     setState(() => _theme = _theme.next);
+    _loadStyle();
+  }
+
+  void _togglePhoto() {
+    setState(() => _photo = !_photo);
     _loadStyle();
   }
 
@@ -471,7 +481,7 @@ class _ClusterPageState extends State<ClusterPage> {
           bottom: 6,
           child: Center(
             child: Text(
-              mapAttribution,
+              mapAttribution(photo: _photo),
               style: TextStyle(
                 fontSize: 11,
                 color: _dim.withValues(alpha: 0.7),
@@ -479,6 +489,17 @@ class _ClusterPageState extends State<ClusterPage> {
             ),
           ),
         ),
+        if (canShowPhoto)
+          Positioned(
+            right: 140,
+            bottom: 24,
+            child: PhotoButton(
+              photo: _photo,
+              onPressed: _togglePhoto,
+              iconSize: 40,
+              color: _dim,
+            ),
+          ),
         Positioned(
           right: 84,
           bottom: 24,

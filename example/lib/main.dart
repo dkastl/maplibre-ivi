@@ -16,6 +16,7 @@ import 'package:maplibre_ivi/maplibre_ivi.dart';
 
 import 'package:maplibre_ivi_vehicle/maplibre_ivi_vehicle.dart';
 
+import 'aerial.dart';
 import 'cluster.dart';
 import 'drive.dart';
 import 'map_views.dart';
@@ -139,6 +140,9 @@ class _MapPageState extends State<MapPage> {
   String? _offlineError;
   MapTheme _theme = MapTheme.fromEnvironment(MapTheme.day);
 
+  /// The land as an aerial photo while driving.
+  bool _photo = startWithPhoto;
+
   /// How the map follows the vehicle while driving (issue #52).
   MapView _view = MapView.fromEnvironment(MapView.immersive);
 
@@ -153,10 +157,22 @@ class _MapPageState extends State<MapPage> {
 
   Future<void> _nextTheme() async {
     setState(() => _theme = _theme.next);
-    if (!_driving) return; // used when the next drive starts
+    await _loadDrivingStyle();
+  }
+
+  void _togglePhoto() {
+    setState(() => _photo = !_photo);
+    _loadDrivingStyle();
+  }
+
+  /// Shows the style for the theme and photo chosen, if driving; else they
+  /// are used when the next drive starts.
+  Future<void> _loadDrivingStyle() async {
+    if (!_driving) return;
     final MapTheme theme = _theme;
-    final String style = await drivingStyle(_style, theme: theme);
-    if (mounted && _driving && theme == _theme) {
+    final bool photo = _photo;
+    final String style = await drivingStyle(_style, theme: theme, photo: photo);
+    if (mounted && _driving && theme == _theme && photo == _photo) {
       setState(() => _mapStyle = style);
     }
   }
@@ -194,11 +210,7 @@ class _MapPageState extends State<MapPage> {
         _right.value = s.indicatorRight;
       });
     });
-    final MapTheme theme = _theme;
-    final String style = await drivingStyle(_style, theme: theme);
-    if (mounted && _driving && theme == _theme) {
-      setState(() => _mapStyle = style);
-    }
+    await _loadDrivingStyle();
   }
 
   void _stopDrive() {
@@ -361,6 +373,11 @@ class _MapPageState extends State<MapPage> {
                               onPressed: _nextTheme,
                               icon: Icon(_theme.icon),
                             ),
+                            if (canShowPhoto)
+                              PhotoButton(
+                                photo: _photo,
+                                onPressed: _togglePhoto,
+                              ),
                             IconButton(
                               tooltip:
                                   'Map view: ${_view.label}; '
@@ -431,7 +448,7 @@ class _MapPageState extends State<MapPage> {
                   // Taps go through to the map and the Follow button.
                   child: IgnorePointer(
                     child: Text(
-                      mapAttribution,
+                      mapAttribution(photo: _photo && _driving),
                       textAlign: TextAlign.right,
                       style: const TextStyle(
                         fontSize: 11,
