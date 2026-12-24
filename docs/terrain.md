@@ -35,20 +35,20 @@ tools/run-example.sh
 ## The camera
 
 The camera keeps its place behind the car, measured from the ground: it
-rises and falls with the land, smoothed over about half a second, and never comes
-closer to a slope than 3 m. Distant hills fade into the colour of the sky.
+rises and falls with the land, smoothed over about half a
+second, and never comes closer to a slope than 3 m. Distant hills fade into the colour of the sky.
 
 ## Tunnels
 
 The heights describe the surface, so MapLibre lays a road in a tunnel over
-the hill, and a car on it would climb the hill.
+the hill, and the camera would climb the hill.
 
 ![In the tunnel on Route 138, seen from above](images/terrain-tunnel.png)
 
 - The route names its tunnels, from and to in metres along the line:
   `"tunnels": [[310, 415]]` in the properties of its GeoJSON feature. They
   are entered by hand for now.
-- In a tunnel, the car's height runs straight from one entrance to the other.
+- In a tunnel, the camera's height runs straight from one entrance to the other.
   The map has to have loaded the ground at both once; until then it takes the
   hill's height, which can happen in a long tunnel.
 - The low view rises to the view from above before the entrance and comes
@@ -62,8 +62,10 @@ valley floor.
 
 - **Speed.** Without a graphics chip, a frame in the low view takes roughly
   350 to 1,000 ms at 1920×720, at times more, against 35 ms on flat ground
-  with shaded slopes. The view from above takes about 140 ms. Not measured
-  on a graphics chip yet.
+  with shaded slopes. The view from above takes about 140 ms. With
+  less detail in the distance (`MAPLIBRE_IVI_TILE_LOD_SCALE=6`) the low view
+  took 240 to 400 ms instead of 550 to 850 ms on the same stretch. Not
+  measured on a graphics chip yet.
 - **Trees.** MapLibre's model layer doesn't lift its models onto the
   terrain, so the [trees](trees.md) are left out.
 - **Shadows.** The draft doesn't have the [building shadows](shadows.md).

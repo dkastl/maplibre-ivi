@@ -28,7 +28,6 @@
 #include <mln/style/conversion/geojson.hpp>
 #include <mln/style/sources/geojson_source.hpp>
 #include <mln/style/style.hpp>
-#include <mln/util/timer.hpp>
 #include <mln/util/client_options.hpp>
 #include <mln/util/run_loop.hpp>
 #include <mln/util/timer.hpp>
@@ -594,15 +593,22 @@ struct MlIviMap {
     return std::nullopt;
   }
 
-  // Notes the heights of the entrances whose tiles are loaded.
-  void MeasureTunnels() {
+  // Notes the heights of the entrances whose tiles are loaded: any for a
+  // start, later only near the point looked at. From further away the tiles
+  // are coarser, and the floor would shift under a car in the tunnel.
+  void MeasureTunnels(const mln::LatLng& target) {
+    constexpr double kNear = 300;  // metres
+    const auto measure = [&](const mln::LatLng& entrance,
+                             std::optional<double>& height) {
+      const double north = (entrance.latitude() - target.latitude()) * 111320;
+      const double east = (entrance.longitude() - target.longitude()) * 111320 *
+                          std::cos(target.latitude() * 3.14159265358979323846 / 180);
+      if (height && std::hypot(north, east) > kNear) return;
+      if (const auto h = map->getTerrainElevation(entrance)) height = h;
+    };
     for (Tunnel& tunnel : tunnels) {
-      if (const auto h = map->getTerrainElevation(tunnel.line.front())) {
-        tunnel.from = h;
-      }
-      if (const auto h = map->getTerrainElevation(tunnel.line.back())) {
-        tunnel.to = h;
-      }
+      measure(tunnel.line.front(), tunnel.from);
+      measure(tunnel.line.back(), tunnel.to);
     }
   }
 #endif
@@ -614,16 +620,17 @@ struct MlIviMap {
 #endif
   }
 
-  // Height of the road or ground at a point, metres; 0 without 3D terrain or
-  // while its tiles are not there yet (map thread only).
-  double Ground(const mln::LatLng& point) const {
 #ifdef MLIVI_WITH_TERRAIN
-    if (const auto floor = TunnelFloor(point)) return *floor;
-#endif
-    return Surface(point);
+  // Height of the road or ground at a point, metres; nothing while its tiles
+  // are not there (map thread only).
+  std::optional<double> Ground(const mln::LatLng& point) const {
+    if (const auto floor = TunnelFloor(point)) return floor;
+    return map->getTerrainElevation(point);
   }
+#endif
 
-  // The same, but over a tunnel the hill above.
+  // Height of the ground, over a tunnel the hill above; 0 without 3D terrain
+  // or while its tiles are not there (map thread only).
   double Surface(const mln::LatLng& point) const {
 #ifdef MLIVI_WITH_TERRAIN
     return map->getTerrainElevation(point).value_or(0);
@@ -651,34 +658,67 @@ struct MlIviMap {
     double up;
     mln::LatLng target;
   };
-  // The last one, until another call moves the camera.
+  // The last one, until another call moves the camera. Kept over a flat
+  // style too: the terrain may come later, with the car parked.
   std::optional<Look> look;
+  std::chrono::steady_clock::time_point look_at;  // when the app asked
+  int settles = 0;                                // since then
+  double eye_height = 0;                          // as last set, metres
   std::unique_ptr<mln::util::Timer> settle_timer;
+  bool settle_pending = false;
 
   // The app stops calling when the car stands, but tiles still arrive, and
   // with them the ground, and the smoothing may be half done: some time
   // after a frame without a new call, look again if the ground differs.
   // That makes a new frame, and so on until it fits.
   void SettleLater() {
-    if (!look) return;
+    if (settle_pending || !look || map->getStyle().getTerrain() == nullptr) return;
+    settle_pending = true;
     if (!settle_timer) settle_timer = std::make_unique<mln::util::Timer>();
     settle_timer->start(mln::Milliseconds(200), mln::Duration::zero(), [this] {
-      if (!look || !ground || map->getStyle().getTerrain() == nullptr) return;
-      MeasureTunnels();
-      if (std::abs(Ground(look->eye) - (*ground)[0]) > 0.1 ||
-          std::abs(Ground(look->target) - (*ground)[1]) > 0.1) {
-        LookAtOnTerrain(*look);
+      settle_pending = false;
+      if (!look || map->getStyle().getTerrain() == nullptr) return;
+      if (std::chrono::steady_clock::now() - look_at <
+          std::chrono::milliseconds(200)) {
+        SettleLater();  // the app is still at it
+        return;
       }
+      // The heights are those of the tiles drawn, which depend on the
+      // camera: two could take turns for ever.
+      constexpr int kMaxSettles = 100;
+      if (settles >= kMaxSettles || Settled()) return;
+      ++settles;
+      LookAtOnTerrain(*look);
     });
   }
 
+  // Whether the camera is where the ground known now puts it, to half a
+  // metre.
+  bool Settled() {
+    if (!ground) return false;
+    MeasureTunnels(look->target);
+    const double eye = Ground(look->eye).value_or((*ground)[0]);
+    const double target = Ground(look->target).value_or((*ground)[1]);
+    return std::abs(eye - (*ground)[0]) < 0.5 &&
+           std::abs(target - (*ground)[1]) < 0.5 &&
+           std::abs(EyeHeight(*look) - eye_height) < 0.5;
+  }
+
+  // Never in the ground, also not in the hill over a tunnel.
+  double EyeHeight(const Look& to) const {
+    const double surface =
+        map->getTerrainElevation(to.eye).value_or((*ground)[0]);
+    return std::max((*ground)[0] + to.up, surface + std::min(to.up, 3.0));
+  }
+
   void LookAtOnTerrain(const Look& to) {
-    look = to;
     const mln::LatLng eye = to.eye;
     const mln::LatLng target = to.target;
-    const double up = to.up;
-    MeasureTunnels();
-    const std::array<double, 2> now{Ground(eye), Ground(target)};
+    MeasureTunnels(target);
+    // Where the ground isn't known, or no longer, the last height holds.
+    const std::array<double, 2> now{
+        Ground(eye).value_or(ground ? (*ground)[0] : 0),
+        Ground(target).value_or(ground ? (*ground)[1] : 0)};
     const auto t = std::chrono::steady_clock::now();
     const double dt = std::chrono::duration<double>(t - ground_at).count();
     ground_at = t;
@@ -689,6 +729,7 @@ struct MlIviMap {
       const double k = 1 - std::exp(-dt / 0.5);
       for (size_t i = 0; i < 2; ++i) (*ground)[i] += (now[i] - (*ground)[i]) * k;
     }
+    eye_height = EyeHeight(to);
     constexpr double kRad = 3.14159265358979323846 / 180;
     const double metres_per_degree = 111320;
     const double cos_lat = std::cos(target.latitude() * kRad);
@@ -696,13 +737,10 @@ struct MlIviMap {
     const double east =
         (target.longitude() - eye.longitude()) * metres_per_degree * cos_lat;
     const double flat = std::hypot(north, east);
-    // Never in the ground, nor so low that the view exceeds 84 degrees:
-    // MapLibre holds the tilt at 85, and the eye would move.
-    const double surface = map->getTerrainElevation(eye).value_or(now[0]);
-    const double eye_z =
-        std::max((*ground)[0] + up, surface + std::min(up, 3.0));
+    // Not so low that the view exceeds 84 degrees: MapLibre holds the tilt
+    // at 85, and the eye would move.
     const double rise =
-        std::max(eye_z - (*ground)[1], flat / std::tan(84 * kRad));
+        std::max(eye_height - (*ground)[1], flat / std::tan(84 * kRad));
     const double distance = std::hypot(flat, rise);
     if (!(distance > 0.1)) return;  // the eye at the point looked at
     // MapLibre's zoom for a camera at that distance from its centre.
@@ -917,7 +955,11 @@ void MapThread(MlIviMap* m, MlIviMapOptions options, std::string style_url,
   };
   m->observer.camera_changed = [m] { m->ProjectTracked(); };
 #ifdef MLIVI_WITH_TERRAIN
-  m->observer.frame_rendered = [m] { m->SettleLater(); };
+  m->observer.frame_rendered = [m] {
+    // The ground may have moved under the tracked point.
+    m->ProjectTracked();
+    m->SettleLater();
+  };
 #endif
   m->map = std::make_unique<mln::Map>(
       *m->frontend, m->observer,
@@ -1205,12 +1247,16 @@ MLIVI_EXPORT void mlivi_map_look_at(MlIviMap* m, double eye_latitude,
   if (m == nullptr) return;
   m->Post([=] {
 #ifdef MLIVI_WITH_TERRAIN
+    m->look = MlIviMap::Look{{eye_latitude, eye_longitude},
+                             eye_altitude,
+                             {target_latitude, target_longitude}};
+    m->look_at = std::chrono::steady_clock::now();
+    m->settles = 0;
     if (m->map->getStyle().getTerrain() != nullptr) {
-      m->LookAtOnTerrain({{eye_latitude, eye_longitude},
-                          eye_altitude,
-                          {target_latitude, target_longitude}});
+      m->LookAtOnTerrain(*m->look);
       return;
     }
+    m->ground.reset();
 #endif
     mln::FreeCameraOptions camera;
     camera.setLocation(

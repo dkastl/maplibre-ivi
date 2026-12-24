@@ -122,7 +122,8 @@ MLIVI_EXPORT void mlivi_map_destroy(MlIviMap* map) MLIVI_NOEXCEPT;
  * camera takes the height between the two entrances, not that of the hill
  * above; until the ground at both has been loaded once, it takes the hill's.
  * The tracked point stays on the hill, where the map draws the road. Replaces
- * the tunnels set before. Does nothing without 3D terrain. Added after the first version: check for the symbol. */
+ * the tunnels set before. Does nothing without 3D terrain. Added after the
+ * first version: check for the symbol. */
 MLIVI_EXPORT void mlivi_map_set_tunnels(MlIviMap* map, const double* lat_lon,
                                         const uint32_t* points,
                                         uint32_t tunnels) MLIVI_NOEXCEPT;

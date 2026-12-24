@@ -76,8 +76,12 @@ class DriveRoute {
     }
     this.tunnels = <(double, double)>[
       for (final (double from, double to) in tunnels)
-        // Also false for NaN.
-        if (from >= 0 && from < to && to <= line.length) (from, to),
+        // Also false for NaN. The end may be a little off: entered by hand.
+        if (from >= 0 &&
+            from < to &&
+            from < line.length &&
+            to <= line.length + 20)
+          (from, math.min(to, line.length)),
     ];
     this.stops = <RouteStop>[for (final StopPoint p in stops) _place(p)]
       ..sort((RouteStop a, RouteStop b) => a.along.compareTo(b.along));
@@ -90,7 +94,7 @@ class DriveRoute {
   late final RouteLine line;
 
   /// The tunnels: from and to, in metres along the route. Any that don't
-  /// lie on it are left out, as is one across the start of a loop.
+  /// lie on it (to 20 m) are left out, as is one across the start of a loop.
   late final List<(double, double)> tunnels;
 
   /// Whether the place [along] the route is in a tunnel, less than [before]

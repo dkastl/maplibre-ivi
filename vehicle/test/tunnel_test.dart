@@ -51,6 +51,21 @@ void main() {
     expect(route.nearTunnel(19), isFalse);
   });
 
+  test('near a tunnel that ends just before the lap does', () {
+    final double length = _route('[]').line.length;
+    final DriveRoute route = _route('[[${length - 60},${length - 10}]]');
+    expect(route.nearTunnel(5, after: 50), isTrue, reason: '15 m after it');
+    expect(route.nearTunnel(60, after: 50), isFalse);
+  });
+
+  test('an end a few metres past the route is moved onto it', () {
+    final double length = _route('[]').line.length;
+    expect(
+      _route('[[100,${length + 5}],[100,${length + 50}]]').tunnels,
+      <(double, double)>[(100, length)],
+    );
+  });
+
   test('on an open route, nothing wraps round', () {
     final DriveRoute route = DriveRoute(
       const <(double, double)>[(35.000, 139.000), (35.010, 139.000)],
