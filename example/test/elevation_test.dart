@@ -116,6 +116,23 @@ void main() {
     );
   });
 
+  test('the tunnel route names its tunnel', () {
+    final DriveRoute route = DriveRoute.fromGeoJson(
+      File(driveRoutes['hakone-tunnel']!).readAsStringSync(),
+    );
+    final (double from, double to) = route.tunnels.single;
+    // The entrances of the tunnel on Route 138, from OpenStreetMap.
+    for (final (double along, double lat, double lon)
+        in <(double, double, double)>[
+          (from, 35.2587457, 139.0400777),
+          (to, 35.2595306, 139.0394281),
+        ]) {
+      final (double x, double y) = route.line.pointAt(along);
+      final (double ex, double ey) = route.line.toXY(lat, lon);
+      expect((x - ex).abs() + (y - ey).abs(), lessThan(3));
+    }
+  });
+
   test('every route can be driven', () {
     for (final String asset in driveRoutes.values) {
       final DriveRoute route = DriveRoute.fromGeoJson(

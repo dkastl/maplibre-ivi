@@ -539,10 +539,53 @@ struct MlIviMap {
   bool tracked_visible = false;
   uint64_t tracked_for = 0;  // the request tracked_screen answers
 
-  // Height of the drawn ground at a point, metres; 0 without 3D terrain or
+#ifdef MLIVI_WITH_TERRAIN
+  // mlivi_map_set_tunnels.
+  std::vector<std::vector<mln::LatLng>> tunnels;
+
+  // The height of the road at a point in a tunnel: between the ground at its
+  // two entrances. Nothing outside of tunnels.
+  std::optional<double> TunnelFloor(const mln::LatLng& point) const {
+    constexpr double kWidth = 15;  // metres to either side of the line
+    constexpr double kLat = 111320;
+    const double k_lon = kLat * std::cos(point.latitude() * 3.14159265358979323846 / 180);
+    for (const auto& line : tunnels) {
+      double length = 0;       // of the line so far
+      double along = -1;       // where the point is on it
+      double nearest = kWidth;
+      for (size_t i = 1; i < line.size(); ++i) {
+        // Metres east and north of the point.
+        const double ax = (line[i - 1].longitude() - point.longitude()) * k_lon;
+        const double ay = (line[i - 1].latitude() - point.latitude()) * kLat;
+        const double dx = (line[i].longitude() - line[i - 1].longitude()) * k_lon;
+        const double dy = (line[i].latitude() - line[i - 1].latitude()) * kLat;
+        const double d = std::hypot(dx, dy);
+        if (d == 0) continue;
+        const double t = -(ax * dx + ay * dy) / (d * d);
+        // Beside the segment; past the entrances it is open road.
+        if (t >= 0 && t <= 1) {
+          const double off = std::hypot(ax + t * dx, ay + t * dy);
+          if (off < nearest) {
+            nearest = off;
+            along = length + t * d;
+          }
+        }
+        length += d;
+      }
+      if (along < 0) continue;
+      const auto from = map->getTerrainElevation(line.front());
+      const auto to = map->getTerrainElevation(line.back());
+      if (from && to) return *from + (*to - *from) * along / length;
+    }
+    return std::nullopt;
+  }
+#endif
+
+  // Height of the road or ground at a point, metres; 0 without 3D terrain or
   // while its tiles are not there yet (map thread only).
   double Ground(const mln::LatLng& point) const {
 #ifdef MLIVI_WITH_TERRAIN
+    if (const auto floor = TunnelFloor(point)) return *floor;
     return map->getTerrainElevation(point).value_or(0);
 #else
     (void)point;
@@ -585,7 +628,9 @@ struct MlIviMap {
     const double flat = std::hypot(north, east);
     // Never in the ground, nor so low that the view exceeds 84 degrees:
     // MapLibre holds the tilt at 85, and the eye would move.
-    const double eye_z = std::max((*ground)[0] + up, now[0] + std::min(up, 3.0));
+    const double surface = map->getTerrainElevation(eye).value_or(now[0]);
+    const double eye_z =
+        std::max((*ground)[0] + up, surface + std::min(up, 3.0));
     const double rise =
         std::max(eye_z - (*ground)[1], flat / std::tan(84 * kRad));
     const double distance = std::hypot(flat, rise);
@@ -883,6 +928,28 @@ static bool RegisterModelLayer() {
 }
 
 extern "C" {
+
+MLIVI_EXPORT void mlivi_map_set_tunnels(MlIviMap* m, const double* lat_lon,
+                                        const uint32_t* points,
+                                        uint32_t tunnels) MLIVI_NOEXCEPT {
+#ifdef MLIVI_WITH_TERRAIN
+  if (m == nullptr || (tunnels > 0 && (!lat_lon || !points))) return;
+  std::vector<std::vector<mln::LatLng>> lines;
+  for (uint32_t i = 0; i < tunnels; ++i) {
+    auto& line = lines.emplace_back();
+    for (uint32_t k = 0; k < points[i]; ++k, lat_lon += 2) {
+      // LatLng throws on anything else.
+      if (!std::isfinite(lat_lon[0]) || std::abs(lat_lon[0]) > 90 ||
+          !std::isfinite(lat_lon[1])) return;
+      line.emplace_back(lat_lon[0], lat_lon[1]);
+    }
+    if (line.size() < 2) lines.pop_back();
+  }
+  m->Post([m, lines = std::move(lines)] { m->tunnels = lines; });
+#else
+  (void)m, (void)lat_lon, (void)points, (void)tunnels;
+#endif
+}
 
 MLIVI_EXPORT void mlivi_map_set_haze(MlIviMap* m, float red, float green,
                                      float blue, float distance) MLIVI_NOEXCEPT {

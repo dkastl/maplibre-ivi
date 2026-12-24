@@ -150,6 +150,29 @@ class MapLibreMapController {
     return true;
   }
 
+  /// Tunnels, each a line of (latitude, longitude): over 3D terrain,
+  /// [lookAt] takes the height between the two entrances there, not that of
+  /// the hill above. Replaces those set before.
+  void setTunnels(List<List<(double, double)>> tunnels) {
+    final set = Bindings.instance.setTunnels;
+    if (!isReady || set == null) return;
+    final List<(double, double)> all = <(double, double)>[
+      for (final List<(double, double)> t in tunnels) ...t,
+    ];
+    final Pointer<Double> points = malloc<Double>(all.length * 2 + 1);
+    final Pointer<Uint32> counts = malloc<Uint32>(tunnels.length + 1);
+    for (int i = 0; i < all.length; i++) {
+      points[2 * i] = all[i].$1;
+      points[2 * i + 1] = all[i].$2;
+    }
+    for (int i = 0; i < tunnels.length; i++) {
+      counts[i] = tunnels[i].length;
+    }
+    set(_map, points, counts, tunnels.length);
+    malloc.free(points);
+    malloc.free(counts);
+  }
+
   /// Haze over distant 3D terrain, towards [color], from the next [lookAt]
   /// on; complete at [distance] metres from the eye, 0 for none.
   void setHaze(Color color, double distance) {

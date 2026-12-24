@@ -188,6 +188,7 @@ class _ClusterPageState extends State<ClusterPage> {
 
   void _useRoute(DriveRoute? route) {
     _route = route;
+    _camera.route = route;
     _showRoute();
   }
 

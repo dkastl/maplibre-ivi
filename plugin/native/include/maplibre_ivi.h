@@ -117,6 +117,15 @@ MLIVI_EXPORT void mlivi_map_bearing_by(MlIviMap* map, double degrees) MLIVI_NOEX
 /* Unregisters the texture, stops the map thread and frees everything. */
 MLIVI_EXPORT void mlivi_map_destroy(MlIviMap* map) MLIVI_NOEXCEPT;
 
+/* Tunnels, for 3D terrain: tunnel i is a line of points[i] points, all lines
+ * one after another in lat_lon as latitude, longitude. On such a line the
+ * camera and the tracked point take the height between the two entrances, not
+ * that of the hill above. Replaces the tunnels set before. Does nothing
+ * without 3D terrain. Added after the first version: check for the symbol. */
+MLIVI_EXPORT void mlivi_map_set_tunnels(MlIviMap* map, const double* lat_lon,
+                                        const uint32_t* points,
+                                        uint32_t tunnels) MLIVI_NOEXCEPT;
+
 /* Haze over distant 3D terrain, towards a colour (each part 0 to 1), from
  * the next mlivi_map_look_at on. It is complete at distance metres from the
  * eye; 0 turns it off. MapLibre draws it only in steep views (tilted 60

@@ -55,6 +55,7 @@ class DriveRoute {
   DriveRoute(
     List<(double, double)> points, {
     List<StopPoint> stops = const [],
+    this.tunnels = const <(double, double)>[],
     bool? loop,
   }) : loop = loop ?? _endMeetsStart(points),
        _points = (loop ?? _endMeetsStart(points))
@@ -82,6 +83,9 @@ class DriveRoute {
 
   /// The route in metres.
   late final RouteLine line;
+
+  /// The tunnels: from and to, in metres along the route.
+  final List<(double, double)> tunnels;
 
   /// The stops, in route order.
   late final List<RouteStop> stops;
@@ -113,7 +117,8 @@ class DriveRoute {
   /// geometry, and the stops of a FeatureCollection: its Point features
   /// with the property "kind": "stop", a "name" and optionally "name_en".
   /// The line's Feature may say whether it is a loop: "loop": true or
-  /// false; without it, the 20 m rule decides (see [DriveRoute]).
+  /// false; without it, the 20 m rule decides (see [DriveRoute]). Its
+  /// "tunnels": [[from, to], …] are in metres along the line.
   factory DriveRoute.fromGeoJson(String text) {
     Object? node = jsonDecode(text);
     final List<StopPoint> stops = <StopPoint>[];
@@ -140,6 +145,7 @@ class DriveRoute {
       );
     }
     bool? loop;
+    final List<(double, double)> tunnels = <(double, double)>[];
     while (node is Map<String, dynamic>) {
       switch (node['type']) {
         case 'Feature':
@@ -147,13 +153,18 @@ class DriveRoute {
           if (props is Map<String, dynamic> && props['loop'] is bool) {
             loop = props['loop'] as bool;
           }
+          if (props is Map<String, dynamic> && props['tunnels'] is List) {
+            for (final dynamic t in props['tunnels'] as List<dynamic>) {
+              tunnels.add(((t[0] as num).toDouble(), (t[1] as num).toDouble()));
+            }
+          }
           node = node['geometry'];
         case 'LineString':
           final List<(double, double)> points = <(double, double)>[
             for (final dynamic c in node['coordinates'] as List<dynamic>)
               ((c[1] as num).toDouble(), (c[0] as num).toDouble()),
           ];
-          return DriveRoute(points, stops: stops, loop: loop);
+          return DriveRoute(points, stops: stops, tunnels: tunnels, loop: loop);
         default:
           throw FormatException('no LineString in GeoJSON: ${node['type']}');
       }
