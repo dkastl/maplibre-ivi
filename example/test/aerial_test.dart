@@ -1,6 +1,7 @@
 // Copyright (c) 2026, the maplibre-ivi contributors. BSD-2-Clause.
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:maplibre_ivi_example/aerial.dart';
 import 'package:maplibre_ivi_example/elevation.dart';
@@ -55,7 +56,16 @@ void main() {
     }
   });
 
-  test('the photo is credited while it shows', () {
+  test('the photo is credited as GSI asks', () {
+    // The address of the list, and the satellite images of zoom 9 to 13.
+    expect(
+      aerialPhotoAttribution,
+      allOf(
+        contains('https://maps.gsi.go.jp/development/ichiran.html'),
+        contains('Landsat8画像'),
+        contains('GEBCO'),
+      ),
+    );
     expect(mapAttribution(photo: true), contains(aerialPhotoAttribution));
     expect(mapAttribution(), isNot(contains(aerialPhotoAttribution)));
   });
@@ -79,5 +89,50 @@ void main() {
     await tester.pump();
     expect(find.byIcon(Icons.satellite_alt), findsOneWidget);
     expect(photo, isTrue);
+  });
+
+  testWidgets('before the drive, the button says that it is for the drive', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Material(
+          child: PhotoButton(photo: true, driving: false, onPressed: () {}),
+        ),
+      ),
+    );
+    expect(
+      find.byTooltip('While driving: aerial photo; tap for the drawn map'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('the credit fits between the gauges of the cluster', (
+    WidgetTester tester,
+  ) async {
+    // The font of the app: the one of the tests has letters as wide as high.
+    final FontLoader font = FontLoader('credit')
+      ..addFont(rootBundle.load('assets/fonts/NotoSansJP-Regular-subset.otf'));
+    await tester.runAsync(font.load);
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: DefaultTextStyle(
+          style: const TextStyle(fontFamily: 'credit'),
+          child: Center(
+            child: SizedBox(
+              width: 960,
+              child: MapCredit(
+                mapAttribution(photo: true),
+                photo: true,
+                color: Colors.black,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    // Below the follow button, 52 pixels up.
+    expect(tester.getSize(find.byType(MapCredit)).height, lessThan(46));
   });
 }

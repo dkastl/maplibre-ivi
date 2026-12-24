@@ -119,23 +119,58 @@ class PhotoButton extends StatelessWidget {
     super.key,
     required this.photo,
     required this.onPressed,
+    this.driving = true,
     this.iconSize,
     this.color,
   });
 
   final bool photo;
+
+  /// Whether the map follows the choice now, or only once the drive starts.
+  final bool driving;
   final VoidCallback onPressed;
   final double? iconSize;
   final Color? color;
 
   @override
   Widget build(BuildContext context) => IconButton(
-    tooltip: photo
-        ? 'Aerial photo; tap for the drawn map'
-        : 'Drawn map; tap for the aerial photo',
+    tooltip:
+        '${driving ? '' : 'While driving: '}'
+        '${photo ? 'aerial photo; tap for the drawn map' : 'drawn map; tap for the aerial photo'}',
     onPressed: onPressed,
     iconSize: iconSize,
     color: color,
     icon: Icon(photo ? Icons.satellite_alt : Icons.map),
+  );
+}
+
+/// The credit for the map data, small; wraps where it is too long for the
+/// line. Over the dark [photo] it is light, with a shadow.
+class MapCredit extends StatelessWidget {
+  const MapCredit(
+    this.text, {
+    super.key,
+    this.photo = false,
+    required this.color,
+    this.textAlign = TextAlign.center,
+  });
+
+  final String text;
+  final bool photo;
+  final Color color;
+  final TextAlign textAlign;
+
+  @override
+  Widget build(BuildContext context) => Text(
+    text,
+    textAlign: textAlign,
+    style: TextStyle(
+      fontSize: photo ? 10 : 11,
+      height: photo ? 1.2 : null,
+      color: photo ? Colors.white.withValues(alpha: 0.85) : color,
+      shadows: photo
+          ? const <Shadow>[Shadow(blurRadius: 3), Shadow(blurRadius: 3)]
+          : null,
+    ),
   );
 }

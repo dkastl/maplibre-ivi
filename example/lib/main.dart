@@ -142,6 +142,7 @@ class _MapPageState extends State<MapPage> {
 
   /// The land as an aerial photo while driving.
   bool _photo = startWithPhoto;
+  bool _photoShown = false; // by [_mapStyle]
 
   /// How the map follows the vehicle while driving (issue #52).
   MapView _view = MapView.fromEnvironment(MapView.immersive);
@@ -173,7 +174,11 @@ class _MapPageState extends State<MapPage> {
     final bool photo = _photo;
     final String style = await drivingStyle(_style, theme: theme, photo: photo);
     if (mounted && _driving && theme == _theme && photo == _photo) {
-      setState(() => _mapStyle = style);
+      setState(() {
+        _mapStyle = style;
+        // The base style itself, if the driving style couldn't be made.
+        _photoShown = photo && style != _style;
+      });
     }
   }
 
@@ -225,6 +230,7 @@ class _MapPageState extends State<MapPage> {
         _signals = null;
         _camera = null;
         _mapStyle = _baseStyle;
+        _photoShown = false;
       });
     }
   }
@@ -377,6 +383,7 @@ class _MapPageState extends State<MapPage> {
                               PhotoButton(
                                 photo: _photo,
                                 onPressed: _togglePhoto,
+                                driving: _driving,
                               ),
                             IconButton(
                               tooltip:
@@ -447,13 +454,11 @@ class _MapPageState extends State<MapPage> {
                   bottom: 4,
                   // Taps go through to the map and the Follow button.
                   child: IgnorePointer(
-                    child: Text(
-                      mapAttribution(photo: _photo && _driving),
+                    child: MapCredit(
+                      mapAttribution(photo: _photoShown),
+                      photo: _photoShown,
+                      color: Colors.black54,
                       textAlign: TextAlign.right,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: Colors.black54,
-                      ),
                     ),
                   ),
                 ),

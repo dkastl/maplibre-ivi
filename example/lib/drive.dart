@@ -514,8 +514,9 @@ final Map<String, Future<String>> _drivingStyles = <String, Future<String>>{};
 /// A calmer version of the style at [baseUrl] for driving: 3D buildings
 /// (added if the style has none), no labels, and recoloured for [theme] if
 /// given (OpenMapTiles styles; see themes.dart), with the land as an aerial
-/// [photo] if wanted. Written to a new temporary file once per combination; returns its file:// URL, or [baseUrl]
-/// itself if the style cannot be loaded.
+/// [photo] if wanted. Written to a new temporary file once per combination;
+/// returns its file:// URL, or [baseUrl] itself if the style cannot be
+/// loaded.
 Future<String> drivingStyle(
   String baseUrl, {
   MapTheme? theme,

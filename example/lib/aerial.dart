@@ -13,8 +13,14 @@ import 'themes.dart';
 const String aerialPhotoUrl =
     'https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg';
 
-/// Credit for them.
-const String aerialPhotoAttribution = '地理院タイル（全国最新写真）';
+/// Credit for them, as the list of tiles asks for: with its address where
+/// tiles are loaded live, and the satellite images of zoom 9 to 13, which
+/// show in the distance.
+const String aerialPhotoAttribution =
+    '地理院タイル（全国最新写真） '
+    'https://maps.gsi.go.jp/development/ichiran.html '
+    'データソース：Landsat8画像（GSI, TSIC, GEO Grid/AIST）, '
+    'Landsat8画像（courtesy of the U.S. Geological Survey）, 海底地形（GEBCO）';
 
 /// Whether the map can show the photo: not with an offline data folder, as
 /// the demo never goes online then.
@@ -51,9 +57,12 @@ void addAerialPhoto(Map<String, dynamic> style, {MapTheme? theme}) {
     'type': 'raster',
     'tiles': <String>[aerialPhotoUrl],
     'tileSize': 256,
-    // Zoom 2 to 18 is what there is.
-    'minzoom': 2,
+    // There is more from zoom 2, of the whole world and with other
+    // credits: a car's map doesn't need it.
+    'minzoom': 9,
     'maxzoom': 18,
+    // Japan. Without it, land abroad would be white.
+    'bounds': <num>[122.8, 20.3, 154.1, 45.7],
     'attribution': aerialPhotoAttribution,
   };
   final List<dynamic> layers = style['layers'] as List<dynamic>

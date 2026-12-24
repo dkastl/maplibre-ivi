@@ -116,6 +116,7 @@ class _ClusterPageState extends State<ClusterPage> {
   String? _style; // the themed driving style, once loaded
   MapTheme _theme = MapTheme.fromEnvironment(MapTheme.night);
   bool _photo = startWithPhoto;
+  bool _photoShown = false; // by [_style]
 
   // Notifiers instead of setState: only what changed repaints, the map and
   // the rest of the tree are not rebuilt. Rounded values notify only when
@@ -179,7 +180,11 @@ class _ClusterPageState extends State<ClusterPage> {
     final bool photo = _photo;
     drivingStyle(themeBaseStyle, theme: theme, photo: photo).then((String url) {
       if (mounted && theme == _theme && photo == _photo) {
-        setState(() => _style = url);
+        setState(() {
+          _style = url;
+          // The base style itself, if the driving style couldn't be made.
+          _photoShown = photo && url != themeBaseStyle;
+        });
       }
     });
   }
@@ -471,22 +476,19 @@ class _ClusterPageState extends State<ClusterPage> {
         Positioned(
           left: 0,
           right: 0,
-          bottom: 28,
+          bottom: _photoShown ? 52 : 28,
           child: Center(child: FollowButton(camera: _camera)),
         ),
-        // Map data credit, small, under the follow button.
+        // Map data credit, small, under the follow button, between the
+        // gauges.
         Positioned(
-          left: 0,
-          right: 0,
+          left: 480,
+          right: 480,
           bottom: 6,
-          child: Center(
-            child: Text(
-              mapAttribution(photo: _photo),
-              style: TextStyle(
-                fontSize: 11,
-                color: _dim.withValues(alpha: 0.7),
-              ),
-            ),
+          child: MapCredit(
+            mapAttribution(photo: _photoShown),
+            photo: _photoShown,
+            color: _dim.withValues(alpha: 0.7),
           ),
         ),
         if (canShowPhoto)
