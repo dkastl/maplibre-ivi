@@ -38,15 +38,21 @@ void main() {
     ]);
   });
 
-  test('by day the photo is as taken, at night it is darker', () {
-    Map<String, dynamic> paint(MapTheme theme) {
+  test('by day the photo is as taken, else it gets the light of the theme', () {
+    List<Map<String, dynamic>> themed(MapTheme theme) {
       final Map<String, dynamic> style = _style();
       addAerialPhoto(style, theme: theme);
-      return _layers(style)[3]['paint'] as Map<String, dynamic>;
+      return _layers(style);
     }
 
-    expect(paint(MapTheme.day), isEmpty);
-    expect(paint(MapTheme.night)['raster-brightness-max'], lessThan(0.5));
+    expect(themed(MapTheme.day)[3]['paint'], isEmpty);
+    expect(themed(MapTheme.day)[4]['id'], 'road');
+    for (final MapTheme theme in <MapTheme>[MapTheme.night, MapTheme.golden]) {
+      final List<Map<String, dynamic>> layers = themed(theme);
+      expect(layers[3]['id'], 'aerial-photo');
+      expect(layers[4]['id'], 'aerial-photo-light');
+      expect(layers[5]['id'], 'road');
+    }
   });
 
   test('the photo is credited while it shows', () {

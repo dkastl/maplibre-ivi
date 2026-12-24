@@ -6,7 +6,7 @@ aerial photo: at the bottom right of the cluster, left of the
 buttons, and beside them in the toolbar of the normal demo.
 `MAPLIBRE_IVI_PHOTO=1` starts with the photo.
 
-![PICTURE](images/aerial-photo-hakone.png)
+![Hakone from above as an aerial photo, with the photo button at the bottom right](images/aerial-photo-hakone.png)
 
 Picture: © OpenFreeMap © OpenMapTiles © OpenStreetMap contributors,
 地理院タイル（全国最新写真）.

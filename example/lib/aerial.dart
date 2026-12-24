@@ -24,19 +24,23 @@ final bool canShowPhoto = offlineData == null;
 final bool startWithPhoto =
     canShowPhoto && Platform.environment['MAPLIBRE_IVI_PHOTO'] == '1';
 
-/// The photos were taken by day: the other themes darken or warm them.
-const Map<MapTheme, Map<String, dynamic>> _tints =
-    <MapTheme, Map<String, dynamic>>{
-      MapTheme.day: <String, dynamic>{},
-      MapTheme.night: <String, dynamic>{
-        'raster-brightness-max': 0.35,
-        'raster-saturation': -0.5,
-      },
-      MapTheme.golden: <String, dynamic>{
-        'raster-brightness-max': 0.9,
-        'raster-hue-rotate': -18,
-        'raster-saturation': 0.1,
-      },
+/// The photos were taken by day: the other themes darken them, and lay a
+/// thin veil of their light over them (colour, opacity).
+const Map<MapTheme, (Map<String, dynamic>, String, double)> _tints =
+    <MapTheme, (Map<String, dynamic>, String, double)>{
+      MapTheme.night: (
+        <String, dynamic>{
+          'raster-brightness-max': 0.55,
+          'raster-saturation': -0.4,
+        },
+        '#16234a',
+        0.25,
+      ),
+      MapTheme.golden: (
+        <String, dynamic>{'raster-saturation': -0.1},
+        '#ff9a3c',
+        0.2,
+      ),
     };
 
 /// Lays the photo over the land in [style], below roads and buildings. The
@@ -63,10 +67,22 @@ void addAerialPhoto(Map<String, dynamic> style, {MapTheme? theme}) {
     }.contains((l as Map<String, dynamic>)['source-layer']),
   );
   if (at < 0) at = layers.length;
-  layers.insert(at, <String, dynamic>{
-    'id': 'aerial-photo',
-    'type': 'raster',
-    'source': 'aerial-photo',
-    'paint': <String, dynamic>{..._tints[theme ?? MapTheme.day]!},
-  });
+  final (Map<String, dynamic>, String, double)? tint = _tints[theme];
+  layers.insertAll(at, <Map<String, dynamic>>[
+    <String, dynamic>{
+      'id': 'aerial-photo',
+      'type': 'raster',
+      'source': 'aerial-photo',
+      'paint': <String, dynamic>{...?tint?.$1},
+    },
+    if (tint != null)
+      <String, dynamic>{
+        'id': 'aerial-photo-light',
+        'type': 'background',
+        'paint': <String, dynamic>{
+          'background-color': tint.$2,
+          'background-opacity': tint.$3,
+        },
+      },
+  ]);
 }
