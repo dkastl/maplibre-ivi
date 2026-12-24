@@ -23,6 +23,45 @@ List<Map<String, dynamic>> _layers(Map<String, dynamic> style) =>
     (style['layers'] as List<dynamic>).cast<Map<String, dynamic>>();
 
 void main() {
+  test('where the elevation comes from', () {
+    expect(findElevation(null, null), mapterhornUrl);
+    expect(findElevation('', null), mapterhornUrl);
+    expect(findElevation('0', '/data'), '');
+    expect(
+      findElevation('https://a.b/tiles.json', null),
+      'https://a.b/tiles.json',
+    );
+    expect(
+      findElevation('https://a.b/e.pmtiles', null),
+      'pmtiles://https://a.b/e.pmtiles',
+    );
+    expect(
+      findElevation('pmtiles://https://a.b/e.pmtiles', null),
+      'pmtiles://https://a.b/e.pmtiles',
+    );
+    expect(findElevation('/no/such.pmtiles', null), '');
+
+    final Directory dir = Directory.systemTemp.createTempSync('elevation 高さ');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    expect(findElevation(null, dir.path), '', reason: 'none in the folder');
+    final File file = File('${dir.path}/elevation.pmtiles')..createSync();
+    final String url = 'pmtiles://${file.uri}';
+    expect(url, startsWith('pmtiles://file:///'));
+    expect(findElevation(null, dir.path), url);
+    expect(findElevation(file.path, null), url);
+  });
+
+  test('online, no tiles are asked for that Mapterhorn does not have', () {
+    final Map<String, dynamic> style = _style();
+    addHillshade(style, tiles: mapterhornUrl);
+    final Map<String, dynamic> source =
+        (style['sources'] as Map<String, dynamic>)[elevationSource]
+            as Map<String, dynamic>;
+    expect(source['tiles'], <String>[mapterhornUrl]);
+    expect(source['maxzoom'], 16);
+    expect(source.containsKey('url'), isFalse);
+  });
+
   test('no tiles: the style stays as it is', () {
     final Map<String, dynamic> style = _style();
     addHillshade(style, tiles: '');

@@ -11,28 +11,37 @@ import 'offline.dart';
 import 'themes.dart';
 
 /// Mapterhorn's tiles online, for the demo without a data folder.
-const String mapterhornUrl = 'https://tiles.mapterhorn.com/tilejson.json';
+const String mapterhornUrl = 'https://tiles.mapterhorn.com/{z}/{x}/{y}.webp';
 
-/// The elevation tiles, as a source URL MapLibre Native can read; empty:
-/// none. `MAPLIBRE_IVI_ELEVATION` names a PMTiles file or a URL (`0` turns
-/// elevation off); else `elevation.pmtiles` in the offline data folder; else,
-/// without such a folder, [mapterhornUrl].
-final String elevationTiles = () {
-  final String? named = Platform.environment['MAPLIBRE_IVI_ELEVATION'];
+/// The highest zoom Mapterhorn has. Its TileJSON doesn't say so, and
+/// MapLibre would ask for tiles up to zoom 22 that don't exist.
+const int mapterhornMaxZoom = 16;
+
+/// The elevation tiles of this run ([findElevation]).
+final String elevationTiles = findElevation(
+  Platform.environment['MAPLIBRE_IVI_ELEVATION'],
+  offlineData,
+);
+
+/// Where the elevation tiles are, as MapLibre Native reads it: a TileJSON or
+/// `pmtiles://` URL, or a template with `{z}`; empty: none. [named] is a
+/// PMTiles file or a URL, `0` for no elevation; else it is
+/// `elevation.pmtiles` in the offline data folder [dir]; else, without such
+/// a folder, [mapterhornUrl].
+String findElevation(String? named, String? dir) {
   if (named == '0') return '';
-  if (named != null && named.contains('://')) return named;
-  final String? dir = offlineData;
-  final String? path = named != null && named.isNotEmpty
-      ? named
-      : dir == null
-      ? null
-      : '$dir/elevation.pmtiles';
-  if (path == null) return mapterhornUrl;
-  final File file = File(path);
+  final bool isNamed = named != null && named.isNotEmpty;
+  if (isNamed && named.contains('://')) {
+    return named.endsWith('.pmtiles') && !named.startsWith('pmtiles://')
+        ? 'pmtiles://$named'
+        : named;
+  }
+  if (!isNamed && dir == null) return mapterhornUrl;
+  final File file = File(isNamed ? named : '$dir/elevation.pmtiles');
   if (file.existsSync()) return 'pmtiles://${Uri.file(file.absolute.path)}';
-  if (named != null && named.isNotEmpty) debugPrint('no elevation: no $path');
+  if (isNamed) debugPrint('no elevation: no $named');
   return '';
-}();
+}
 
 /// Credit for the elevation: Mapterhorn, and the source of its data in Japan.
 const String elevationAttribution =
@@ -62,7 +71,11 @@ void addHillshade(
   (style['sources']
       as Map<String, dynamic>)[elevationSource] = <String, dynamic>{
     'type': 'raster-dem',
-    'url': url,
+    if (url.contains('{z}')) ...<String, dynamic>{
+      'tiles': <String>[url],
+      'maxzoom': mapterhornMaxZoom,
+    } else
+      'url': url,
     // A PMTiles file doesn't say these; with the wrong ones the heights
     // are nonsense, without an error.
     'encoding': 'terrarium',

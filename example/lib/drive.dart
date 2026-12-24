@@ -34,9 +34,14 @@ const Map<String, String> driveRoutes = <String, String>{
 };
 
 /// The route of this run: MAPLIBRE_IVI_ROUTE, else Tokyo.
-final String driveRouteAsset =
-    driveRoutes[Platform.environment['MAPLIBRE_IVI_ROUTE']] ??
-    driveRoutes['tokyo']!;
+final String driveRouteAsset = () {
+  final String? name = Platform.environment['MAPLIBRE_IVI_ROUTE'];
+  final String? asset = driveRoutes[name];
+  if (asset == null && name != null && name.isNotEmpty) {
+    debugPrint('no route "$name", only ${driveRoutes.keys.join(', ')}');
+  }
+  return asset ?? driveRoutes['tokyo']!;
+}();
 
 /// The route another app sets over KUKSA (see `vehicle/bin/route.dart`),
 /// when the demo reads the vehicle from KUKSA; null otherwise.

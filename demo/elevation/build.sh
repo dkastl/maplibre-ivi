@@ -2,23 +2,26 @@
 # Cuts elevation tiles for an area out of Mapterhorn, for the shaded slopes
 # and the 3D terrain. See docs/elevation.md.
 #
-#   demo/elevation/build.sh [WEST,SOUTH,EAST,NORTH] [MAXZOOM]
+#   demo/elevation/build.sh [WEST,SOUTH,EAST,NORTH] [MAXZOOM] [OUTPUT]
 #
-# Needs curl, python3 and pmtiles. Output: demo/elevation/out/. The default
-# area is inside Tokyo's Yamanote line, as for the offline data.
+# Needs curl, python3 and pmtiles. Default OUTPUT:
+# demo/elevation/out/elevation.pmtiles. The default area is inside Tokyo's Yamanote line, as for the offline data.
 #
 # Copyright (c) 2026, the maplibre-ivi contributors. BSD-2-Clause.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
 bbox=${1:-139.690,35.620,139.785,35.745}
-# z15 is about 2 m a pixel in Japan, z16 1 m and three times the size.
+# z15 is about 2 m a pixel in Japan, z16 1 m and three times the size. At
+# least 12.
 maxzoom=${2:-15}
 base=https://download.mapterhorn.com
-out="$here/out"
+out=${3:-$here/out/elevation.pmtiles}
 tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT INT TERM
-mkdir -p "$out"
+trap 'rm -rf "$tmp"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+mkdir -p "$(dirname "$out")"
 
 # The server is run on donations and at times answers 503: wait and retry.
 extract() {
@@ -30,7 +33,7 @@ extract() {
 }
 
 # The whole world to z12 is one file; from z13 there is one per region.
-curl -fsSL -o "$tmp/urls.json" "$base/download_urls.json"
+curl -fsSL --retry 4 --retry-delay 10 -o "$tmp/urls.json" "$base/download_urls.json"
 regions=$(python3 -I - "$tmp/urls.json" "$bbox" <<'PY'
 import json, sys
 w, s, e, n = map(float, sys.argv[2].split(","))
@@ -59,5 +62,5 @@ if [ "$maxzoom" -gt 12 ]; then
   done
 fi
 pmtiles merge "$@" "$tmp/elevation.pmtiles"
-mv "$tmp/elevation.pmtiles" "$out/elevation.pmtiles"
-ls -l "$out/elevation.pmtiles"
+mv "$tmp/elevation.pmtiles" "$out"
+ls -l "$out"

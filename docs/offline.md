@@ -56,7 +56,7 @@ What it does:
    Mapterhorn's tiles into `elevation.pmtiles`.
 
 The downloads stay in `demo/offline/cache/` and `demo/plateau/cache/`, so
-running it again only rebuilds. Neither they nor the folder are in git.
+running it again only rebuilds; the elevation is fetched each time. Neither they nor the folder are in git.
 
 | In the folder | Size |
 | --- | --- |
@@ -83,8 +83,10 @@ Then:
   from it as before;
 - the PLATEAU buildings come from the folder, unless `PLATEAU_TILES_URL`
   is set at build time;
-- the map credit names OpenMapTiles and OpenStreetMap, and PLATEAU with
-  the wards the folder was built from.
+- the heights for the shaded slopes come from the folder, unless
+  `MAPLIBRE_IVI_ELEVATION` names others;
+- the map credit names OpenMapTiles and OpenStreetMap, PLATEAU with the
+  wards the folder was built from, and the source of the heights.
 
 If the folder's `style.json` can't be read, the normal demo says so instead
 of showing a map, and the driving map is blank: the demo never falls back

@@ -21,10 +21,11 @@ flat. Any MapLibre Native can draw this.
 | --- | --- |
 | not set, no offline data folder | Mapterhorn's tiles online |
 | not set, with an [offline data](offline.md) folder | its `elevation.pmtiles`, none without that file |
-| a PMTiles file or a URL | that one |
+| a PMTiles file, or the URL of one or of a TileJSON | that one |
 | `0` | none |
 
 The tiles must be Terrarium-encoded and 512 pixels wide, as Mapterhorn's are.
+The demo credits Mapterhorn whichever tiles it uses.
 
 ## Cut out an area
 
@@ -37,7 +38,7 @@ demo/elevation/build.sh 138.970,35.160,139.110,35.270  # Hakone
 
 It writes `demo/elevation/out/elevation.pmtiles` with zoom 0 to 15, 15 being
 about 2 metres a pixel. Tokyo takes 20 MB, Hakone 45 MB. A second argument
-sets another highest zoom, up to 16. Mapterhorn runs on donations: keep the
+sets another highest zoom, 12 to 16; a third, another output file. Mapterhorn runs on donations: keep the
 area small.
 
 ## Drive in the hills
@@ -51,6 +52,9 @@ MAPLIBRE_IVI_ROUTE=hakone MAPLIBRE_IVI_DEMO=drive \
 MAPLIBRE_IVI_ELEVATION=$PWD/demo/elevation/out/elevation.pmtiles \
 tools/run-example.sh
 ```
+
+With the vehicle on KUKSA, `tools/drive-feeder.sh` drives the route:
+give it the same one with `ROUTE=example/assets/routes/hakone-loop.geojson`.
 
 SPEEDTEXT
 

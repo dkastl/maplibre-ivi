@@ -63,13 +63,14 @@ rm -rf tmp
 cp "$repo/demo/plateau/out/plateau-buildings.pmtiles" \
   "$repo/demo/plateau/out/plateau-attribution.txt" "$data/"
 
+cp "$here/DATA-README.md" "$data/README.md"
+
 # 4. Elevation for the shaded slopes.
 if command -v pmtiles > /dev/null; then
-  "$repo/demo/elevation/build.sh" "$AREA"
-  cp "$repo/demo/elevation/out/elevation.pmtiles" "$data/"
+  "$repo/demo/elevation/build.sh" "$AREA" 15 "$data/elevation.pmtiles" ||
+    echo "elevation left out: could not fetch it" >&2
 else
   echo "no pmtiles command: elevation left out" >&2
 fi
 
-cp "$here/DATA-README.md" "$data/README.md"
 du -sh "$data"
