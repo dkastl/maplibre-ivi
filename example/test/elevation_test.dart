@@ -116,6 +116,31 @@ void main() {
     );
   });
 
+  test('over 3D ground, roads in tunnels are dashed, without edges', () {
+    final Map<String, dynamic> style = _style();
+    Map<String, dynamic> road(String id) => <String, dynamic>{
+      'id': id,
+      'type': 'line',
+      'source-layer': 'transportation',
+      'paint': <String, dynamic>{},
+    };
+    (style['layers'] as List<dynamic>).addAll(<dynamic>[
+      road('tunnel_minor_casing'),
+      road('tunnel_minor'),
+      road('road_minor'),
+    ]);
+    addHillshade(style, tiles: 'x://y');
+    addTerrain(style, wanted: true);
+    final Map<String, Map<String, dynamic>> layers =
+        <String, Map<String, dynamic>>{
+          for (final Map<String, dynamic> l in _layers(style))
+            l['id'] as String: l,
+        };
+    expect(layers.containsKey('tunnel_minor_casing'), isFalse);
+    expect(layers['tunnel_minor']!['paint'], contains('line-dasharray'));
+    expect(layers['road_minor']!['paint'], isEmpty);
+  });
+
   test('the tunnel route names its tunnel', () {
     final DriveRoute route = DriveRoute.fromGeoJson(
       File(driveRoutes['hakone-tunnel']!).readAsStringSync(),

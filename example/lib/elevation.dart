@@ -62,7 +62,30 @@ bool addTerrain(Map<String, dynamic> style, {bool? wanted}) {
     'source': elevationSource,
     'exaggeration': 1,
   };
+  _dashTunnels(style);
   return true;
+}
+
+/// Draws the roads in tunnels as dashed lines, without their edges: the map
+/// lays them over the hill, where they must not look like open road.
+void _dashTunnels(Map<String, dynamic> style) {
+  final List<dynamic> layers = style['layers'] as List<dynamic>;
+  layers.removeWhere((dynamic l) {
+    final String id = (l as Map<String, dynamic>)['id'] as String;
+    return id.startsWith('tunnel_') && id.endsWith('_casing');
+  });
+  for (final dynamic l in layers) {
+    final Map<String, dynamic> layer = l as Map<String, dynamic>;
+    if (layer['type'] != 'line' ||
+        layer['source-layer'] != 'transportation' ||
+        !(layer['id'] as String).startsWith('tunnel_')) {
+      continue;
+    }
+    final Map<String, dynamic> paint =
+        (layer['paint'] ??= <String, dynamic>{}) as Map<String, dynamic>;
+    // Railways and paths are dashed already.
+    paint['line-dasharray'] ??= <num>[1.2, 0.8];
+  }
 }
 
 /// How far one sees over 3D terrain before it is lost in the haze, metres.
