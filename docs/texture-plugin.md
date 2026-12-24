@@ -93,6 +93,9 @@ cmake -S plugin/native -B plugin-build -G Ninja \
 ninja -C plugin-build maplibre_ivi
 ```
 
+An official MapLibre Native works. For [building shadows](shadows.md) and
+[trees](trees.md), use the `ivi-experimental` branch named there.
+
 Bundle the example with `emb bundle --app-path example -m debug --build` and start the shell with the library's path:
 
 ```bash

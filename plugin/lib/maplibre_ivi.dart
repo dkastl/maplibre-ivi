@@ -11,6 +11,15 @@ import 'package:flutter/widgets.dart';
 
 import 'src/bindings.dart';
 
+/// Whether the MapLibre Native in the library draws glTF models (layers of
+/// type `gltf`). Without it, it leaves such layers out.
+final bool mapDrawsModels = Bindings.instance.features() & 1 != 0;
+
+/// Whether it draws building shadows (`fill-extrusion-shadow-*`, an
+/// experimental patch). Without it, leave these properties out of the style:
+/// MapLibre drops the whole layer over a property it doesn't know.
+final bool mapDrawsShadows = Bindings.instance.features() & 2 != 0;
+
 /// Where a map showed a tracked point: see
 /// [MapLibreMapController.trackedPoint].
 class TrackedPoint {

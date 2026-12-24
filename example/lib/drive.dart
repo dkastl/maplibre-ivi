@@ -24,6 +24,7 @@ import 'offline.dart';
 import 'plateau.dart';
 import 'route_view.dart';
 import 'themes.dart';
+import 'trees.dart';
 
 const String driveRouteAsset = 'assets/routes/imperial-palace-loop.geojson';
 
@@ -583,7 +584,16 @@ Future<String> _makeDrivingStyle(String baseUrl, MapTheme? theme) async {
     }
 
     usePlateauBuildings(style);
-    if (theme != null) applyTheme(style, theme);
+    if (theme != null) {
+      applyTheme(
+        style,
+        theme,
+        shadows:
+            mapDrawsShadows &&
+            Platform.environment['MAPLIBRE_IVI_SHADOWS'] != '0',
+      );
+    }
+    if (mapDrawsModels) addTrees(style, theme: theme);
     addRouteLayers(style, font: font);
 
     // A new file each time: nothing else can be writing it or have made it.

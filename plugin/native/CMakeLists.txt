@@ -24,6 +24,21 @@ set(MLN_WITH_WAYLAND ON CACHE BOOL "" FORCE)
 set(MLN_WITH_X11 OFF CACHE BOOL "" FORCE)
 set(MLN_WITH_TOOLS OFF CACHE BOOL "" FORCE)
 set(MLN_WITH_CLANG_TIDY OFF CACHE BOOL "" FORCE)
+# The glTF model layer ("type": "gltf") is a plugin in MapLibre's tree, from
+# mid-December 2026. Older trees build without it; mlivi_features() tells.
+set(MLIVI_WITH_GLTF OFF)
+if(EXISTS ${MLN_SOURCE_DIR}/plugins/plugins/gltf-layer/shared/cpp/gltf_shader_glsl.hpp)
+  set(MLIVI_WITH_GLTF ON)
+endif()
+# Building shadows are not in MapLibre yet, only in a patched tree (see
+# docs/shadows.md).
+set(MLIVI_WITH_SHADOWS OFF)
+file(STRINGS ${MLN_SOURCE_DIR}/include/mln/style/layers/fill_extrusion_layer.hpp
+  MLIVI_SHADOW_API REGEX "setFillExtrusionShadowOpacity\\(")
+if(MLIVI_SHADOW_API)
+  set(MLIVI_WITH_SHADOWS ON)
+endif()
+set(MLN_WITH_PLUGINS ${MLIVI_WITH_GLTF} CACHE BOOL "" FORCE)
 add_subdirectory(${MLN_SOURCE_DIR} maplibre-native EXCLUDE_FROM_ALL)
 
 find_package(PkgConfig REQUIRED)
@@ -37,6 +52,14 @@ target_include_directories(maplibre_ivi
   PRIVATE ${IHS_SOURCE_DIR}/third_party/flutter/shell/platform/common/public)
 target_link_libraries(maplibre_ivi PRIVATE
   mbgl-core PkgConfig::IHS_SHARED PkgConfig::EGL PkgConfig::GLES)
+if(MLIVI_WITH_GLTF)
+  target_link_libraries(maplibre_ivi PRIVATE mln-gltf-layer)
+  target_compile_definitions(maplibre_ivi PRIVATE MLIVI_WITH_GLTF=1)
+endif()
+if(MLIVI_WITH_SHADOWS)
+  target_compile_definitions(maplibre_ivi PRIVATE MLIVI_WITH_SHADOWS=1)
+endif()
+message(STATUS "maplibre_ivi: glTF model layer ${MLIVI_WITH_GLTF}, building shadows ${MLIVI_WITH_SHADOWS}")
 # MapLibre is built without RTTI; our classes derive from its classes.
 target_compile_options(maplibre_ivi PRIVATE -fno-rtti)
 set_target_properties(maplibre_ivi PROPERTIES

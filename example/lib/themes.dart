@@ -86,6 +86,30 @@ const Map<MapTheme, Map<String, dynamic>> _lights =
       },
     };
 
+/// Shadows of the buildings on the ground, falling away from the sun in
+/// [_lights]. None at night. These paint properties are experimental (see
+/// docs/shadows.md): an official MapLibre Native drops a layer that has them,
+/// so [applyTheme] adds them only when asked to.
+///
+/// Azimuth: where the shadow falls, the sun's plus 180 degrees. Length: per
+/// metre of height, the tangent of the sun's polar angle; the low sun's is
+/// cut from 4.7, or the city would be all shadow.
+const Map<MapTheme, Map<String, dynamic>> _shadows =
+    <MapTheme, Map<String, dynamic>>{
+      MapTheme.day: <String, dynamic>{
+        'fill-extrusion-shadow-color': '#2b3a5c',
+        'fill-extrusion-shadow-opacity': 0.35,
+        'fill-extrusion-shadow-azimuth': 30,
+        'fill-extrusion-shadow-length': 0.58,
+      },
+      MapTheme.golden: <String, dynamic>{
+        'fill-extrusion-shadow-color': '#4a2f4f',
+        'fill-extrusion-shadow-opacity': 0.4,
+        'fill-extrusion-shadow-azimuth': 90,
+        'fill-extrusion-shadow-length': 1.8,
+      },
+    };
+
 const Map<MapTheme, _Palette> _palettes = <MapTheme, _Palette>{
   // Dark ground and buildings, roads in warm, bright amber, so the road
   // network stands out.
@@ -120,8 +144,25 @@ const Map<MapTheme, _Palette> _palettes = <MapTheme, _Palette>{
 };
 
 /// Recolours [style] (OpenMapTiles layers) for [theme], in place.
-void applyTheme(Map<String, dynamic> style, MapTheme theme) {
+void applyTheme(
+  Map<String, dynamic> style,
+  MapTheme theme, {
+  bool shadows = false,
+}) {
   style['light'] = _lights[theme];
+  final Map<String, dynamic>? shadow = shadows ? _shadows[theme] : null;
+  if (shadow != null) {
+    for (final Map<String, dynamic> layer
+        in (style['layers'] as List<dynamic>).cast<Map<String, dynamic>>()) {
+      if (layer['type'] != 'fill-extrusion') continue;
+      layer['paint'] = <String, dynamic>{
+        ...?layer['paint'] as Map<String, dynamic>?,
+        ...shadow,
+        // Solid, or the shadows behind the buildings show through them.
+        'fill-extrusion-opacity': 1,
+      };
+    }
+  }
   final _Palette? p = _palettes[theme];
   if (p == null) return; // day: the base style's own colours
 
