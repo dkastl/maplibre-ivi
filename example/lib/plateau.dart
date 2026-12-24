@@ -5,6 +5,7 @@
 
 import 'dart:io';
 
+import 'aerial.dart';
 import 'elevation.dart';
 import 'offline.dart';
 
@@ -38,13 +39,14 @@ final (String, String) _plateau = () {
 /// Credit for the map data, for the corner of the map. With PLATEAU tiles
 /// set it names PLATEAU too, also on maps that don't draw them (the normal
 /// demo before driving), and the elevation likewise: simpler, and crediting too much does no harm.
-String get mapAttribution => <String>[
+String mapAttribution({bool photo = false}) => <String>[
   if (offlineData == null)
     '© OpenFreeMap © OpenStreetMap contributors'
   else
     '© OpenMapTiles © OpenStreetMap contributors',
   if (plateauTiles.isNotEmpty) plateauAttribution,
   if (elevationTiles.isNotEmpty) elevationAttribution,
+  if (photo) aerialPhotoAttribution,
 ].join('  ');
 
 /// The PLATEAU site policy asks to name the source and to say the data was

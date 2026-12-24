@@ -19,6 +19,7 @@ import 'package:flutter/services.dart';
 import 'package:maplibre_ivi/maplibre_ivi.dart';
 import 'package:maplibre_ivi_vehicle/maplibre_ivi_vehicle.dart';
 
+import 'aerial.dart';
 import 'elevation.dart';
 import 'map_views.dart';
 import 'offline.dart';
@@ -575,16 +576,24 @@ final Map<String, Future<String>> _drivingStyles = <String, Future<String>>{};
 
 /// A calmer version of the style at [baseUrl] for driving: 3D buildings
 /// (added if the style has none), no labels, and recoloured for [theme] if
-/// given (OpenMapTiles styles; see themes.dart). Written to a new temporary
-/// file once per style and theme; returns its file:// URL, or [baseUrl]
-/// itself if the style cannot be loaded.
-Future<String> drivingStyle(String baseUrl, {MapTheme? theme}) =>
-    _drivingStyles.putIfAbsent(
-      '$baseUrl ${theme?.name}',
-      () => _makeDrivingStyle(baseUrl, theme),
-    );
+/// given (OpenMapTiles styles; see themes.dart), with the land as an aerial
+/// [photo] if wanted. Written to a new temporary file once per combination;
+/// returns its file:// URL, or [baseUrl] itself if the style cannot be
+/// loaded.
+Future<String> drivingStyle(
+  String baseUrl, {
+  MapTheme? theme,
+  bool photo = false,
+}) => _drivingStyles.putIfAbsent(
+  '$baseUrl ${theme?.name} $photo',
+  () => _makeDrivingStyle(baseUrl, theme, photo),
+);
 
-Future<String> _makeDrivingStyle(String baseUrl, MapTheme? theme) async {
+Future<String> _makeDrivingStyle(
+  String baseUrl,
+  MapTheme? theme,
+  bool photo,
+) async {
   final HttpClient http = HttpClient()
     ..connectionTimeout = const Duration(seconds: 5);
   // With an offline data folder, its style stands in for [baseUrl].
@@ -675,6 +684,7 @@ Future<String> _makeDrivingStyle(String baseUrl, MapTheme? theme) async {
     // The model layer doesn't lift its models onto the terrain yet: trees
     // would stand at sea level, inside the hills.
     final bool terrain = mapDrawsTerrain && addTerrain(style);
+    if (photo) addAerialPhoto(style, theme: theme);
     if (mapDrawsModels && !terrain) addTrees(style, theme: theme);
     addRouteLayers(style, font: font);
 
@@ -686,7 +696,9 @@ Future<String> _makeDrivingStyle(String baseUrl, MapTheme? theme) async {
     await file.writeAsString(jsonEncode(style), flush: true);
     return Uri.file(file.path).toString();
   } catch (e) {
-    _drivingStyles.remove('$baseUrl ${theme?.name}'); // try again next time
+    _drivingStyles.remove(
+      '$baseUrl ${theme?.name} $photo',
+    ); // try again next time
     // With a data folder whose style can't be read, stay offline: a blank
     // map, not the online one.
     if (offlineData != null && source == baseUrl) {
