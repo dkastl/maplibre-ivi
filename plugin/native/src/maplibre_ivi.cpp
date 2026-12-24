@@ -617,8 +617,55 @@ struct MlIviMap {
   void EndLook() {
 #ifdef MLIVI_WITH_TERRAIN
     look.reset();
+    ease_until = {};
 #endif
   }
+
+  // Moves the camera, at once or over a duration, to a view whose centre lies
+  // on the ground (map thread only).
+  void MoveTo(mln::CameraOptions camera, std::optional<mln::Duration> duration) {
+    EndLook();
+#ifdef MLIVI_WITH_TERRAIN
+    camera.withCenterAltitude(map->getTerrainElevation(*camera.center).value_or(0));
+#endif
+    if (!duration) {
+      map->jumpTo(camera);
+      return;
+    }
+#ifdef MLIVI_WITH_TERRAIN
+    if (map->getStyle().getTerrain() != nullptr) {
+      raised_view = camera;
+      ease_until = std::chrono::steady_clock::now() + *duration;
+    }
+#endif
+    mln::AnimationOptions animation{*duration};
+    animation.easing.emplace(0, 0, 1, 1);  // linear
+    map->easeTo(camera, animation);
+  }
+
+#ifdef MLIVI_WITH_TERRAIN
+  // The last view over 3D terrain, or the one the camera is on its way to.
+  std::optional<mln::CameraOptions> raised_view;
+  std::chrono::steady_clock::time_point ease_until;
+
+  void NoteRaisedView() {
+    if (map->getStyle().getTerrain() == nullptr ||
+        std::chrono::steady_clock::now() < ease_until) {
+      return;
+    }
+    raised_view = map->getCameraOptions();
+  }
+
+  // A style has loaded. If it is flat and the last one was not, MapLibre has
+  // kept the eye where it was, up to kilometres above the flat map, and slid
+  // the centre along the line of sight: show the same place as before.
+  void LowerView() {
+    if (map->getStyle().getTerrain() != nullptr || !raised_view) return;
+    map->jumpTo(raised_view->withCenterAltitude(0));
+    raised_view.reset();
+    ease_until = {};
+  }
+#endif
 
 #ifdef MLIVI_WITH_TERRAIN
   // Height of the road or ground at a point, metres; nothing while its tiles
@@ -952,8 +999,16 @@ void MapThread(MlIviMap* m, MlIviMapOptions options, std::string style_url,
   if (!cache_path.empty()) resource_options.withCachePath(cache_path);
   m->observer.style_loaded = [m] {
     for (const auto& entry : m->geojson) m->ApplyGeoJson(entry.first);
+#ifdef MLIVI_WITH_TERRAIN
+    m->LowerView();
+#endif
   };
-  m->observer.camera_changed = [m] { m->ProjectTracked(); };
+  m->observer.camera_changed = [m] {
+#ifdef MLIVI_WITH_TERRAIN
+    if (m->map) m->NoteRaisedView();
+#endif
+    m->ProjectTracked();
+  };
 #ifdef MLIVI_WITH_TERRAIN
   m->observer.frame_rendered = [m] {
     // The ground may have moved under the tracked point.
@@ -1211,12 +1266,12 @@ MLIVI_EXPORT void mlivi_map_jump_to(MlIviMap* m, double latitude,
                                     double bearing, double pitch) MLIVI_NOEXCEPT {
   if (m == nullptr) return;
   m->Post([=] {
-    m->EndLook();
-    m->map->jumpTo(mln::CameraOptions()
-                       .withCenter(mln::LatLng{latitude, longitude})
-                       .withZoom(zoom)
-                       .withBearing(bearing)
-                       .withPitch(pitch));
+    m->MoveTo(mln::CameraOptions()
+                  .withCenter(mln::LatLng{latitude, longitude})
+                  .withZoom(zoom)
+                  .withBearing(bearing)
+                  .withPitch(pitch),
+              std::nullopt);
   });
 }
 
@@ -1226,17 +1281,13 @@ MLIVI_EXPORT void mlivi_map_ease_to(MlIviMap* m, double latitude,
                                     uint32_t duration_ms) MLIVI_NOEXCEPT {
   if (m == nullptr) return;
   m->Post([=] {
-    m->EndLook();
-    mln::AnimationOptions animation{
-        std::chrono::duration_cast<mln::Duration>(
-            std::chrono::milliseconds(duration_ms))};
-    animation.easing.emplace(0, 0, 1, 1);  // linear
-    m->map->easeTo(mln::CameraOptions()
-                       .withCenter(mln::LatLng{latitude, longitude})
-                       .withZoom(zoom)
-                       .withBearing(bearing)
-                       .withPitch(pitch),
-                   animation);
+    m->MoveTo(mln::CameraOptions()
+                  .withCenter(mln::LatLng{latitude, longitude})
+                  .withZoom(zoom)
+                  .withBearing(bearing)
+                  .withPitch(pitch),
+              std::chrono::duration_cast<mln::Duration>(
+                  std::chrono::milliseconds(duration_ms)));
   });
 }
 
@@ -1251,6 +1302,7 @@ MLIVI_EXPORT void mlivi_map_look_at(MlIviMap* m, double eye_latitude,
                              eye_altitude,
                              {target_latitude, target_longitude}};
     m->look_at = std::chrono::steady_clock::now();
+    m->ease_until = {};
     m->settles = 0;
     if (m->map->getStyle().getTerrain() != nullptr) {
       m->LookAtOnTerrain(*m->look);

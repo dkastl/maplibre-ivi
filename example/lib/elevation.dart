@@ -50,12 +50,18 @@ const String elevationAttribution =
 /// The id of the elevation source in the style.
 const String elevationSource = 'elevation';
 
+/// Whether this run wants 3D ground: MAPLIBRE_IVI_TERRAIN=0 keeps it flat,
+/// as does a run without elevation.
+final bool terrainWanted =
+    Platform.environment['MAPLIBRE_IVI_TERRAIN'] != '0' &&
+    elevationTiles.isNotEmpty;
+
 /// Lifts the ground of [style] into 3D, with the source [addHillshade] added.
-/// MAPLIBRE_IVI_TERRAIN=0 keeps it flat. Returns whether it did.
+/// [wanted] is [terrainWanted] if not given. Returns whether it did.
 ///
 /// Only for a MapLibre Native that draws terrain (`mapDrawsTerrain`).
 bool addTerrain(Map<String, dynamic> style, {bool? wanted}) {
-  final bool on = wanted ?? Platform.environment['MAPLIBRE_IVI_TERRAIN'] != '0';
+  final bool on = wanted ?? terrainWanted;
   final Map<String, dynamic> sources = style['sources'] as Map<String, dynamic>;
   if (!on || !sources.containsKey(elevationSource)) return false;
   style['terrain'] = <String, dynamic>{

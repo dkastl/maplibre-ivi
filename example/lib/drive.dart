@@ -154,7 +154,7 @@ class DriverCamera {
   /// behind the vehicle, over the hill).
   bool _atTunnel(VehicleState s) {
     final DriveRoute? r = _tunnelRoute;
-    if (r == null || !mapDrawsTerrain) return false;
+    if (r == null || !mapDrawsTerrain || !terrainWanted) return false;
     final (double x, double y) = r.line.toXY(s.latitude, s.longitude);
     final RouteMatch m = r.line.match(x, y);
     if (m.distance > 30) return false;
