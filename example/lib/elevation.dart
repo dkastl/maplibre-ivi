@@ -13,7 +13,7 @@ import 'themes.dart';
 /// Mapterhorn's tiles online, for the demo without a data folder.
 const String mapterhornUrl = 'https://tiles.mapterhorn.com/{z}/{x}/{y}.webp';
 
-/// The highest zoom Mapterhorn has. Its TileJSON doesn't say so, and
+/// The highest zoom Mapterhorn has in Japan. Its TileJSON doesn't say so, and
 /// MapLibre would ask for tiles up to zoom 22 that don't exist.
 const int mapterhornMaxZoom = 16;
 

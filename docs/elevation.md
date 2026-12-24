@@ -54,7 +54,7 @@ tools/run-example.sh
 ```
 
 With the vehicle on KUKSA, `tools/drive-feeder.sh` drives the route:
-give it the same one with `ROUTE=example/assets/routes/hakone-loop.geojson`.
+give it the same one with `ROUTE=$PWD/example/assets/routes/hakone-loop.geojson`.
 
 ## Speed
 

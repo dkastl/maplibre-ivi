@@ -51,7 +51,7 @@ void main() {
     expect(findElevation(file.path, null), url);
   });
 
-  test('online, no tiles are asked for that Mapterhorn does not have', () {
+  test('online, no tiles are asked for that Mapterhorn lacks in Japan', () {
     final Map<String, dynamic> style = _style();
     addHillshade(style, tiles: mapterhornUrl);
     final Map<String, dynamic> source =

@@ -67,8 +67,12 @@ cp "$here/DATA-README.md" "$data/README.md"
 
 # 4. Elevation for the shaded slopes.
 if command -v pmtiles > /dev/null; then
-  "$repo/demo/elevation/build.sh" "$AREA" 15 "$data/elevation.pmtiles" ||
-    echo "elevation left out: could not fetch it" >&2
+  "$repo/demo/elevation/build.sh" "$AREA" 15 "$data/elevation.pmtiles" || {
+    status=$?
+    # Ctrl-C there stops this script too.
+    [ "$status" -lt 128 ] || exit "$status"
+    echo "could not fetch the elevation: none, or the one from before" >&2
+  }
 else
   echo "no pmtiles command: elevation left out" >&2
 fi
