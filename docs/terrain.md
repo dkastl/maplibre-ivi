@@ -69,5 +69,5 @@ valley floor.
 - **Trees.** MapLibre's model layer doesn't lift its models onto the
   terrain, so the [trees](trees.md) are left out.
 - **Shadows.** The draft doesn't have the [building shadows](shadows.md).
-- While tiles load, a slope can show for a moment without its shading, and
+- While tiles load, a slope can show for some seconds without its shading, and
   distant buildings can stand before the hill under them is there.
