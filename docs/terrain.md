@@ -58,6 +58,17 @@ the hill, and the camera would climb the hill.
 Bridges have the opposite problem and are not handled: the road follows the
 valley floor.
 
+## With the aerial photo
+
+The [aerial photo](aerial-photo.md) lies on the hills too, with the button or
+`MAPLIBRE_IVI_PHOTO=1`. Tunnels stay dashed on top of it.
+
+![Route 1 in Hakone with the aerial photo on the hills](images/terrain-hakone-photo.png)
+
+Picture: © OpenFreeMap © OpenMapTiles © OpenStreetMap contributors,
+© Mapterhorn 基盤地図情報（数値標高モデル）（国土地理院）を加工して作成,
+地理院タイル（全国最新写真）.
+
 ## Limits
 
 - **Speed.** Without a graphics chip, a frame in the low view takes roughly

@@ -626,7 +626,11 @@ struct MlIviMap {
   void MoveTo(mln::CameraOptions camera, std::optional<mln::Duration> duration) {
     EndLook();
 #ifdef MLIVI_WITH_TERRAIN
-    camera.withCenterAltitude(map->getTerrainElevation(*camera.center).value_or(0));
+    if (map->getStyle().getTerrain() == nullptr) {
+      camera.withCenterAltitude(0);
+    } else if (const auto height = map->getTerrainElevation(*camera.center)) {
+      camera.withCenterAltitude(*height);
+    }  // else its tiles are not there: the height stays as it is
 #endif
     if (!duration) {
       map->jumpTo(camera);
