@@ -55,6 +55,7 @@ class DriveRoute {
   DriveRoute(
     List<(double, double)> points, {
     List<StopPoint> stops = const [],
+    List<(double, double)> tunnels = const <(double, double)>[],
     bool? loop,
   }) : loop = loop ?? _endMeetsStart(points),
        _points = (loop ?? _endMeetsStart(points))
@@ -73,6 +74,15 @@ class DriveRoute {
     if (line.length == 0) {
       throw ArgumentError('a route needs points apart from each other');
     }
+    this.tunnels = <(double, double)>[
+      for (final (double from, double to) in tunnels)
+        // Also false for NaN. The end may be a little off: entered by hand.
+        if (from >= 0 &&
+            from < to &&
+            from < line.length &&
+            to <= line.length + 20)
+          (from, math.min(to, line.length)),
+    ];
     this.stops = <RouteStop>[for (final StopPoint p in stops) _place(p)]
       ..sort((RouteStop a, RouteStop b) => a.along.compareTo(b.along));
   }
@@ -82,6 +92,21 @@ class DriveRoute {
 
   /// The route in metres.
   late final RouteLine line;
+
+  /// The tunnels: from and to, in metres along the route. Any that don't
+  /// lie on it (to 20 m) are left out, as is one across the start of a loop.
+  late final List<(double, double)> tunnels;
+
+  /// Whether the place [along] the route is in a tunnel, less than [before]
+  /// metres before one or less than [after] metres after one.
+  bool nearTunnel(double along, {double before = 0, double after = 0}) =>
+      tunnels.any(((double, double) t) {
+        final double ahead = line.forward(along, t.$1);
+        final double behind = line.forward(t.$2, along);
+        return along >= t.$1 && along <= t.$2 ||
+            ahead >= 0 && ahead < before ||
+            behind >= 0 && behind < after;
+      });
 
   /// The stops, in route order.
   late final List<RouteStop> stops;
@@ -113,7 +138,8 @@ class DriveRoute {
   /// geometry, and the stops of a FeatureCollection: its Point features
   /// with the property "kind": "stop", a "name" and optionally "name_en".
   /// The line's Feature may say whether it is a loop: "loop": true or
-  /// false; without it, the 20 m rule decides (see [DriveRoute]).
+  /// false; without it, the 20 m rule decides (see [DriveRoute]). Its
+  /// "tunnels": [[from, to], …] are in metres along the line.
   factory DriveRoute.fromGeoJson(String text) {
     Object? node = jsonDecode(text);
     final List<StopPoint> stops = <StopPoint>[];
@@ -140,6 +166,7 @@ class DriveRoute {
       );
     }
     bool? loop;
+    final List<(double, double)> tunnels = <(double, double)>[];
     while (node is Map<String, dynamic>) {
       switch (node['type']) {
         case 'Feature':
@@ -147,13 +174,20 @@ class DriveRoute {
           if (props is Map<String, dynamic> && props['loop'] is bool) {
             loop = props['loop'] as bool;
           }
+          if (props is Map<String, dynamic> && props['tunnels'] is List) {
+            for (final dynamic t in props['tunnels'] as List<dynamic>) {
+              if (t case [final num from, final num to]) {
+                tunnels.add((from.toDouble(), to.toDouble()));
+              }
+            }
+          }
           node = node['geometry'];
         case 'LineString':
           final List<(double, double)> points = <(double, double)>[
             for (final dynamic c in node['coordinates'] as List<dynamic>)
               ((c[1] as num).toDouble(), (c[0] as num).toDouble()),
           ];
-          return DriveRoute(points, stops: stops, loop: loop);
+          return DriveRoute(points, stops: stops, tunnels: tunnels, loop: loop);
         default:
           throw FormatException('no LineString in GeoJSON: ${node['type']}');
       }

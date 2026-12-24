@@ -39,6 +39,21 @@ void main() {
     ]);
   });
 
+  test('over 3D ground the photo keeps the elevation, not its shading', () {
+    final Map<String, dynamic> style = _style();
+    addHillshade(style, tiles: 'x://y');
+    expect(addTerrain(style, wanted: true), isTrue);
+    addAerialPhoto(style);
+    expect(
+      style['sources'] as Map<String, dynamic>,
+      contains((style['terrain'] as Map<String, dynamic>)['source']),
+    );
+    expect(
+      _layers(style).map((Map<String, dynamic> l) => l['type']),
+      isNot(contains('hillshade')),
+    );
+  });
+
   test('by day the photo is as taken, else it gets the light of the theme', () {
     List<Map<String, dynamic>> themed(MapTheme theme) {
       final Map<String, dynamic> style = _style();

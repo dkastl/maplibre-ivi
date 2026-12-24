@@ -93,6 +93,16 @@ double sunAzimuth(MapTheme theme) => theme == MapTheme.night
     ? 315
     : ((_lights[theme]!['position'] as List<num>)[1]).toDouble();
 
+/// The colour above the horizon, which distant hills fade into: MapLibre
+/// shows the ground colour there.
+Color skyColor(MapTheme theme) => _color(
+  // By day the base style's colours stay (OpenFreeMap "liberty").
+  _palettes[theme]?.background ?? '#f8f4f0',
+);
+
+Color _color(String hex) =>
+    Color(0xff000000 | int.parse(hex.substring(1), radix: 16));
+
 /// Shadows of the buildings on the ground, falling away from the sun in
 /// [_lights]. None at night. These paint properties are experimental (see
 /// docs/shadows.md): an official MapLibre Native drops a layer that has them,

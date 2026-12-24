@@ -50,6 +50,53 @@ const String elevationAttribution =
 /// The id of the elevation source in the style.
 const String elevationSource = 'elevation';
 
+/// Whether this run wants 3D ground: MAPLIBRE_IVI_TERRAIN=0 keeps it flat,
+/// as does a run without elevation.
+final bool terrainWanted =
+    Platform.environment['MAPLIBRE_IVI_TERRAIN'] != '0' &&
+    elevationTiles.isNotEmpty;
+
+/// Lifts the ground of [style] into 3D, with the source [addHillshade] added.
+/// [wanted] is [terrainWanted] if not given. Returns whether it did.
+///
+/// Only for a MapLibre Native that draws terrain (`mapDrawsTerrain`).
+bool addTerrain(Map<String, dynamic> style, {bool? wanted}) {
+  final bool on = wanted ?? terrainWanted;
+  final Map<String, dynamic> sources = style['sources'] as Map<String, dynamic>;
+  if (!on || !sources.containsKey(elevationSource)) return false;
+  style['terrain'] = <String, dynamic>{
+    'source': elevationSource,
+    'exaggeration': 1,
+  };
+  _dashTunnels(style);
+  return true;
+}
+
+/// Draws the roads in tunnels as dashed lines, without their edges: the map
+/// lays them over the hill, where they must not look like open road.
+void _dashTunnels(Map<String, dynamic> style) {
+  final List<dynamic> layers = style['layers'] as List<dynamic>;
+  layers.removeWhere((dynamic l) {
+    final String id = (l as Map<String, dynamic>)['id'] as String;
+    return id.startsWith('tunnel_') && id.endsWith('_casing');
+  });
+  for (final dynamic l in layers) {
+    final Map<String, dynamic> layer = l as Map<String, dynamic>;
+    if (layer['type'] != 'line' ||
+        layer['source-layer'] != 'transportation' ||
+        !(layer['id'] as String).startsWith('tunnel_')) {
+      continue;
+    }
+    final Map<String, dynamic> paint =
+        (layer['paint'] ??= <String, dynamic>{}) as Map<String, dynamic>;
+    // Paths are dashed already.
+    paint['line-dasharray'] ??= <num>[1.2, 0.8];
+  }
+}
+
+/// How far one sees over 3D terrain before it is lost in the haze, metres.
+const double hazeDistance = 45000;
+
 /// Slope colours per theme: away from the sun, towards it, and how strong.
 const Map<MapTheme, (String, String, double)> _shades =
     <MapTheme, (String, String, double)>{

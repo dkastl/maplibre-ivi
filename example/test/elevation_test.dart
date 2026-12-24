@@ -102,6 +102,62 @@ void main() {
     }
   });
 
+  test('3D ground uses the elevation source, and only if there is one', () {
+    final Map<String, dynamic> style = _style();
+    expect(addTerrain(style, wanted: true), isFalse);
+    expect(style, _style());
+    addHillshade(style, tiles: 'x://y');
+    expect(addTerrain(style, wanted: false), isFalse);
+    expect(style.containsKey('terrain'), isFalse);
+    expect(addTerrain(style, wanted: true), isTrue);
+    expect(
+      (style['terrain'] as Map<String, dynamic>)['source'],
+      elevationSource,
+    );
+  });
+
+  test('over 3D ground, roads in tunnels are dashed, without edges', () {
+    final Map<String, dynamic> style = _style();
+    Map<String, dynamic> road(String id) => <String, dynamic>{
+      'id': id,
+      'type': 'line',
+      'source-layer': 'transportation',
+      'paint': <String, dynamic>{},
+    };
+    (style['layers'] as List<dynamic>).addAll(<dynamic>[
+      road('tunnel_minor_casing'),
+      road('tunnel_minor'),
+      road('road_minor'),
+    ]);
+    addHillshade(style, tiles: 'x://y');
+    addTerrain(style, wanted: true);
+    final Map<String, Map<String, dynamic>> layers =
+        <String, Map<String, dynamic>>{
+          for (final Map<String, dynamic> l in _layers(style))
+            l['id'] as String: l,
+        };
+    expect(layers.containsKey('tunnel_minor_casing'), isFalse);
+    expect(layers['tunnel_minor']!['paint'], contains('line-dasharray'));
+    expect(layers['road_minor']!['paint'], isEmpty);
+  });
+
+  test('the tunnel route names its tunnel', () {
+    final DriveRoute route = DriveRoute.fromGeoJson(
+      File(driveRoutes['hakone-tunnel']!).readAsStringSync(),
+    );
+    final (double from, double to) = route.tunnels.single;
+    // The entrances of the tunnel on Route 138, from OpenStreetMap.
+    for (final (double along, double lat, double lon)
+        in <(double, double, double)>[
+          (from, 35.2587457, 139.0400777),
+          (to, 35.2595306, 139.0394281),
+        ]) {
+      final (double x, double y) = route.line.pointAt(along);
+      final (double ex, double ey) = route.line.toXY(lat, lon);
+      expect((x - ex).abs() + (y - ey).abs(), lessThan(3));
+    }
+  });
+
   test('every route can be driven', () {
     for (final String asset in driveRoutes.values) {
       final DriveRoute route = DriveRoute.fromGeoJson(

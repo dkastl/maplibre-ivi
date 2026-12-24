@@ -20,6 +20,10 @@ final bool mapDrawsModels = Bindings.instance.features() & 1 != 0;
 /// MapLibre drops the whole layer over a property it doesn't know.
 final bool mapDrawsShadows = Bindings.instance.features() & 2 != 0;
 
+/// Whether it draws 3D terrain (the style's `terrain`, a draft in MapLibre
+/// Native). Without it, the ground is flat.
+final bool mapDrawsTerrain = Bindings.instance.features() & 4 != 0;
+
 /// Where a map showed a tracked point: see
 /// [MapLibreMapController.trackedPoint].
 class TrackedPoint {
@@ -144,6 +148,36 @@ class MapLibreMapController {
       targetLongitude,
     );
     return true;
+  }
+
+  /// Tunnels, each a line of (latitude, longitude): over 3D terrain,
+  /// [lookAt] takes the height between the two entrances there, not that of
+  /// the hill above. Replaces those set before.
+  void setTunnels(List<List<(double, double)>> tunnels) {
+    final set = Bindings.instance.setTunnels;
+    if (!isReady || set == null) return;
+    final List<(double, double)> all = <(double, double)>[
+      for (final List<(double, double)> t in tunnels) ...t,
+    ];
+    final Pointer<Double> points = malloc<Double>(all.length * 2 + 1);
+    final Pointer<Uint32> counts = malloc<Uint32>(tunnels.length + 1);
+    for (int i = 0; i < all.length; i++) {
+      points[2 * i] = all[i].$1;
+      points[2 * i + 1] = all[i].$2;
+    }
+    for (int i = 0; i < tunnels.length; i++) {
+      counts[i] = tunnels[i].length;
+    }
+    set(_map, points, counts, tunnels.length);
+    malloc.free(points);
+    malloc.free(counts);
+  }
+
+  /// Haze over distant 3D terrain, towards [color], from the next [lookAt]
+  /// on; complete at [distance] metres from the eye, 0 for none.
+  void setHaze(Color color, double distance) {
+    if (!isReady) return;
+    Bindings.instance.setHaze?.call(_map, color.r, color.g, color.b, distance);
   }
 
   /// Sets the data of the style's GeoJSON source [sourceId] to [geojson]

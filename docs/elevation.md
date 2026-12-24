@@ -13,7 +13,8 @@ Picture: © OpenFreeMap © OpenMapTiles © OpenStreetMap contributors,
 The light comes from the theme's sun: from the south-west by day, from the
 west at golden hour. At night a weak light comes from the north-west. The
 slopes are drawn below water, roads and buildings. The ground itself stays
-flat. Any MapLibre Native can draw this.
+flat; a draft of MapLibre can [raise it](terrain.md). Any MapLibre Native can
+draw the slopes.
 
 ## Where the heights come from
 

@@ -32,6 +32,7 @@ import 'trees.dart';
 const Map<String, String> driveRoutes = <String, String>{
   'tokyo': 'assets/routes/imperial-palace-loop.geojson',
   'hakone': 'assets/routes/hakone-loop.geojson',
+  'hakone-tunnel': 'assets/routes/hakone-tunnel.geojson',
 };
 
 /// The route of this run: MAPLIBRE_IVI_ROUTE, else Tokyo.
@@ -129,6 +130,55 @@ class DriverCamera {
   }
 
   MapView _view;
+
+  /// The colour distant hills fade into, if the map draws 3D terrain.
+  set haze(Color c) {
+    _haze = c;
+    _hazeGeneration = -1;
+    _wake();
+  }
+
+  /// The route the vehicle drives, for its tunnels: over 3D terrain the map
+  /// needs to know them, and a low view rises above the hill.
+  set route(DriveRoute? r) {
+    _tunnelRoute = r == null || r.tunnels.isEmpty ? null : r;
+    _tunnelGeneration = -1;
+    _wake();
+  }
+
+  DriveRoute? _tunnelRoute;
+  int _tunnelGeneration = -1; // the map the tunnels were sent to
+
+  /// Whether the vehicle is in a tunnel, about to enter one (the camera
+  /// needs two seconds to rise) or has only just left it (the eye is still
+  /// behind the vehicle, over the hill).
+  bool _atTunnel(VehicleState s) {
+    final DriveRoute? r = _tunnelRoute;
+    if (r == null || !mapDrawsTerrain || !terrainWanted) return false;
+    final (double x, double y) = r.line.toXY(s.latitude, s.longitude);
+    final RouteMatch m = r.line.match(x, y);
+    if (m.distance > 30) return false;
+    // Before it: about 2 s more at speed.
+    return r.nearTunnel(m.along, before: 50 + s.speed, after: 50);
+  }
+
+  /// The tunnel lines, a point every 10 metres.
+  static List<List<(double, double)>> _tunnelLines(DriveRoute r) =>
+      <List<(double, double)>>[
+        for (final (double from, double to) in r.tunnels)
+          <(double, double)>[
+            for (double d = from; d < to; d += 10) _latLon(r.line, d),
+            _latLon(r.line, to),
+          ],
+      ];
+
+  static (double, double) _latLon(RouteLine line, double along) {
+    final (double x, double y) = line.pointAt(along);
+    return line.toLatLon(x, y);
+  }
+
+  Color? _haze;
+  int _hazeGeneration = -1; // the map [_haze] was sent to
 
   /// The geometry on the way to [view]'s, smoothed over time.
   ViewGeometry _geometry;
@@ -354,6 +404,17 @@ class DriverCamera {
     // Not ready: keep ticking until the map is there.
     if (!controller.isReady) return;
     _generation = controller.generation;
+    if (_haze case final Color c when _hazeGeneration != _generation) {
+      controller.setHaze(c, hazeDistance);
+      _hazeGeneration = _generation;
+    }
+    if (_tunnelGeneration != _generation) {
+      final DriveRoute? r = _tunnelRoute;
+      controller.setTunnels(
+        r == null ? const <List<(double, double)>>[] : _tunnelLines(r),
+      );
+      _tunnelGeneration = _generation;
+    }
     final Duration now = _clock.elapsed;
     final double playAt = _nowMs - _delayMs;
     final VehicleState s = _at(playAt);
@@ -374,7 +435,9 @@ class DriverCamera {
     _heading =
         ((_heading ?? headingGoal) + dh * (1 - math.exp(-dt / tau))) % 360;
     // To another view: over about a second.
-    final ViewGeometry goal = _view.geometry;
+    final ViewGeometry goal = _view == MapView.immersive && _atTunnel(s)
+        ? MapView.overview.geometry
+        : _view.geometry;
     final bool arrived = _geometry.near(goal);
     _geometry = arrived ? goal : _geometry.lerp(goal, 1 - math.exp(-dt / 0.6));
     vehicleOnScreen.value = _geometry.vehicleY;
@@ -618,8 +681,11 @@ Future<String> _makeDrivingStyle(
       );
     }
     addHillshade(style, theme: theme);
+    // The model layer doesn't lift its models onto the terrain yet: trees
+    // would stand at sea level, inside the hills.
+    final bool terrain = mapDrawsTerrain && addTerrain(style);
     if (photo) addAerialPhoto(style, theme: theme);
-    if (mapDrawsModels) addTrees(style, theme: theme);
+    if (mapDrawsModels && !terrain) addTrees(style, theme: theme);
     addRouteLayers(style, font: font);
 
     // A new file each time: nothing else can be writing it or have made it.

@@ -179,6 +179,7 @@ class _MapPageState extends State<MapPage> {
         // The base style itself, if the driving style couldn't be made.
         _photoShown = photo && style != _style;
       });
+      _camera?.haze = skyColor(theme);
     }
   }
 
@@ -193,8 +194,10 @@ class _MapPageState extends State<MapPage> {
     }
     _opening = true;
     final VehicleSignals signals;
+    final DriveRoute route;
     try {
-      signals = await openVehicleSignals(DemoMode.freeDrive);
+      route = await loadDriveRoute();
+      signals = await openVehicleSignals(DemoMode.freeDrive, route);
     } catch (e) {
       debugPrint('cannot start the drive: $e');
       return;
@@ -205,7 +208,8 @@ class _MapPageState extends State<MapPage> {
       await signals.close();
       return;
     }
-    final DriverCamera camera = DriverCamera(_controller, view: _view);
+    final DriverCamera camera = DriverCamera(_controller, view: _view)
+      ..route = route;
     setState(() {
       _signals = signals;
       _camera = camera;

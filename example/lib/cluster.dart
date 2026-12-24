@@ -179,13 +179,13 @@ class _ClusterPageState extends State<ClusterPage> {
     final MapTheme theme = _theme;
     final bool photo = _photo;
     drivingStyle(themeBaseStyle, theme: theme, photo: photo).then((String url) {
-      if (mounted && theme == _theme && photo == _photo) {
-        setState(() {
-          _style = url;
-          // The base style itself, if the driving style couldn't be made.
-          _photoShown = photo && url != themeBaseStyle;
-        });
-      }
+      if (!mounted || theme != _theme || photo != _photo) return;
+      setState(() {
+        _style = url;
+        // The base style itself, if the driving style couldn't be made.
+        _photoShown = photo && url != themeBaseStyle;
+      });
+      _camera.haze = skyColor(theme);
     });
   }
 
@@ -201,6 +201,7 @@ class _ClusterPageState extends State<ClusterPage> {
 
   void _useRoute(DriveRoute? route) {
     _route = route;
+    _camera.route = route;
     _showRoute();
   }
 
