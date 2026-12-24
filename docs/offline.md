@@ -3,7 +3,8 @@
 A car often drives without a network, and a demo shouldn't fail because the
 venue's Wi-Fi does. With an offline data folder, the demo loads everything
 from disk and needs no internet: the map style, the vector tiles, the fonts
-and icons, and the [PLATEAU 3D buildings](plateau.md). The folder covers the
+and icons, the [PLATEAU 3D buildings](plateau.md) and the
+[elevation](elevation.md). The folder covers the
 area inside Tokyo's Yamanote line in full detail, and the Kantō region at
 low zoom, so the view beyond the area isn't empty.
 
@@ -21,7 +22,8 @@ Map data © OpenStreetMap contributors, © OpenMapTiles.*
 Do this once, on a machine with internet. You need Python 3,
 [uv](https://docs.astral.sh/uv/), Java 21 or later and
 [tippecanoe](https://github.com/felt/tippecanoe) (2.17 or later, with
-`tile-join`), and about 13 GB of free disk space.
+`tile-join`), [pmtiles](https://github.com/protomaps/go-pmtiles) for the
+elevation (left out without it), and about 13 GB of free disk space.
 
 ```sh
 demo/offline/build.sh
@@ -39,8 +41,8 @@ What it does:
    the CJK ideographs; not Hangul, CJK Extension A or other scripts).
    It writes `style.json` with every URL pointing into the folder as
    `{data}/…`; the app puts in the folder's location when it loads the
-   style, so the folder can live anywhere. The shaded relief layer, which
-   needs another online source, is left out.
+   style, so the folder can live anywhere. The style's own shaded relief
+   layer, which needs another online source, is left out.
 2. **Vector tiles**: [Planetiler](https://github.com/onthegomap/planetiler)
    0.11.2 (a fixed release, checked by SHA-256) with its OpenMapTiles profile, from Geofabrik's Kantō extract (about
    520 MB) and Planetiler's water and Natural Earth data (about 60 MB). Two runs: the
@@ -50,6 +52,8 @@ What it does:
 3. **PLATEAU buildings**: `demo/plateau/build.sh --bbox …` for the 128
    meshes of the area (about 11 GB of CityGML) into
    `plateau-buildings.pmtiles`, with its credit in `plateau-attribution.txt`.
+4. **Elevation**: `demo/elevation/build.sh` cuts the area out of
+   Mapterhorn's tiles into `elevation.pmtiles`.
 
 The downloads stay in `demo/offline/cache/` and `demo/plateau/cache/`, so
 running it again only rebuilds. Neither they nor the folder are in git.
@@ -59,6 +63,7 @@ running it again only rebuilds. Neither they nor the folder are in git.
 | `fonts/` | about 56 MB |
 | `openmaptiles.pmtiles` | about 25 MB |
 | `plateau-buildings.pmtiles` | about 60 MB (about 430,000 buildings) |
+| `elevation.pmtiles` | about 20 MB |
 | `style.json`, `sprites/`, `README.md`, `plateau-attribution.txt` | under 1 MB |
 
 ## Use it
@@ -95,7 +100,8 @@ again:
 
 The folder's `README.md` lists them. In short: the tiles are a database
 derived from OpenStreetMap (ODbL, © OpenStreetMap contributors,
-© OpenMapTiles); the PLATEAU buildings as in [PLATEAU buildings](plateau.md);
+© OpenMapTiles); the PLATEAU buildings as in [PLATEAU buildings](plateau.md); the elevation as in
+[Elevation](elevation.md#licence);
 the style is OpenFreeMap's version of OSM Liberty (code BSD-3-Clause; design derived from OSM Bright, CC BY 3.0, and the OpenMapTiles design, CC BY 4.0, which asks for the OpenMapTiles credit); the
 fonts are Noto Sans (SIL Open Font License). If you pass the folder on,
 offer it under the ODbL and keep the credits.
