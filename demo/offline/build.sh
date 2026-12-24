@@ -1,15 +1,17 @@
 #!/bin/sh
 # Builds the offline data folder: the map style with its fonts and icons,
-# OpenMapTiles vector tiles and PLATEAU 3D buildings, for the area inside
-# Tokyo's Yamanote line. See docs/offline.md.
+# OpenMapTiles vector tiles, PLATEAU 3D buildings and elevation, for the area
+# inside Tokyo's Yamanote line. See docs/offline.md.
 #
 #   demo/offline/build.sh [DATA_DIR]
 #
-# Needs curl, python3, uv, java 21 or later and tippecanoe (with tile-join).
+# Needs curl, python3, uv, java 21 or later and tippecanoe (with tile-join);
+# pmtiles for the elevation, which is left out without it.
 # Default DATA_DIR: demo/offline/out/maplibre-ivi-data.
 # Downloads, once: Planetiler (90 MB), the Geofabrik Kantō extract (about
 # 520 MB), Planetiler's water and Natural Earth data (about 60 MB), and the
 # PLATEAU building files for the area (about 11 GB). They stay in the caches.
+# The elevation (about 20 MB) is fetched each time.
 #
 # Copyright (c) 2026, the maplibre-ivi contributors. BSD-2-Clause.
 set -eu
@@ -62,4 +64,17 @@ cp "$repo/demo/plateau/out/plateau-buildings.pmtiles" \
   "$repo/demo/plateau/out/plateau-attribution.txt" "$data/"
 
 cp "$here/DATA-README.md" "$data/README.md"
+
+# 4. Elevation for the shaded slopes.
+if command -v pmtiles > /dev/null; then
+  "$repo/demo/elevation/build.sh" "$AREA" 15 "$data/elevation.pmtiles" || {
+    status=$?
+    # Ctrl-C there stops this script too.
+    [ "$status" -lt 128 ] || exit "$status"
+    echo "could not fetch the elevation: none, or the one from before" >&2
+  }
+else
+  echo "no pmtiles command: elevation left out" >&2
+fi
+
 du -sh "$data"

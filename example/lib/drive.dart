@@ -19,6 +19,7 @@ import 'package:flutter/services.dart';
 import 'package:maplibre_ivi/maplibre_ivi.dart';
 import 'package:maplibre_ivi_vehicle/maplibre_ivi_vehicle.dart';
 
+import 'elevation.dart';
 import 'map_views.dart';
 import 'offline.dart';
 import 'plateau.dart';
@@ -26,7 +27,21 @@ import 'route_view.dart';
 import 'themes.dart';
 import 'trees.dart';
 
-const String driveRouteAsset = 'assets/routes/imperial-palace-loop.geojson';
+/// The routes the demo can drive, by the name MAPLIBRE_IVI_ROUTE takes.
+const Map<String, String> driveRoutes = <String, String>{
+  'tokyo': 'assets/routes/imperial-palace-loop.geojson',
+  'hakone': 'assets/routes/hakone-loop.geojson',
+};
+
+/// The route of this run: MAPLIBRE_IVI_ROUTE, else Tokyo.
+final String driveRouteAsset = () {
+  final String? name = Platform.environment['MAPLIBRE_IVI_ROUTE'];
+  final String? asset = driveRoutes[name];
+  if (asset == null && name != null && name.isNotEmpty) {
+    debugPrint('no route "$name", only ${driveRoutes.keys.join(', ')}');
+  }
+  return asset ?? driveRoutes['tokyo']!;
+}();
 
 /// The route another app sets over KUKSA (see `vehicle/bin/route.dart`),
 /// when the demo reads the vehicle from KUKSA; null otherwise.
@@ -593,6 +608,7 @@ Future<String> _makeDrivingStyle(String baseUrl, MapTheme? theme) async {
             Platform.environment['MAPLIBRE_IVI_SHADOWS'] != '0',
       );
     }
+    addHillshade(style, theme: theme);
     if (mapDrawsModels) addTrees(style, theme: theme);
     addRouteLayers(style, font: font);
 

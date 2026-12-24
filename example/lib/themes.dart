@@ -86,6 +86,13 @@ const Map<MapTheme, Map<String, dynamic>> _lights =
       },
     };
 
+/// Where the light on the ground comes from, in degrees from north: the sun
+/// in [_lights], at night a moon in the north-west (the light on the
+/// buildings turns with the viewer then, which slopes must not).
+double sunAzimuth(MapTheme theme) => theme == MapTheme.night
+    ? 315
+    : ((_lights[theme]!['position'] as List<num>)[1]).toDouble();
+
 /// Shadows of the buildings on the ground, falling away from the sun in
 /// [_lights]. None at night. These paint properties are experimental (see
 /// docs/shadows.md): an official MapLibre Native drops a layer that has them,

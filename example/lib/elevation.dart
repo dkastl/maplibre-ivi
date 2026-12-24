@@ -1,0 +1,111 @@
+// The shape of the land: shaded slopes from elevation tiles by Mapterhorn
+// (see docs/elevation.md).
+//
+// Copyright (c) 2026, the maplibre-ivi contributors. BSD-2-Clause.
+
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+
+import 'offline.dart';
+import 'themes.dart';
+
+/// Mapterhorn's tiles online, for the demo without a data folder.
+const String mapterhornUrl = 'https://tiles.mapterhorn.com/{z}/{x}/{y}.webp';
+
+/// The highest zoom Mapterhorn has in Japan. Its TileJSON doesn't say so, and
+/// MapLibre would ask for tiles up to zoom 22 that don't exist.
+const int mapterhornMaxZoom = 16;
+
+/// The elevation tiles of this run ([findElevation]).
+final String elevationTiles = findElevation(
+  Platform.environment['MAPLIBRE_IVI_ELEVATION'],
+  offlineData,
+);
+
+/// Where the elevation tiles are, as MapLibre Native reads it: a TileJSON or
+/// `pmtiles://` URL, or a template with `{z}`; empty: none. [named] is a
+/// PMTiles file or a URL, `0` for no elevation; else it is
+/// `elevation.pmtiles` in the offline data folder [dir]; else, without such
+/// a folder, [mapterhornUrl].
+String findElevation(String? named, String? dir) {
+  if (named == '0') return '';
+  final bool isNamed = named != null && named.isNotEmpty;
+  if (isNamed && named.contains('://')) {
+    return named.endsWith('.pmtiles') && !named.startsWith('pmtiles://')
+        ? 'pmtiles://$named'
+        : named;
+  }
+  if (!isNamed && dir == null) return mapterhornUrl;
+  final File file = File(isNamed ? named : '$dir/elevation.pmtiles');
+  if (file.existsSync()) return 'pmtiles://${Uri.file(file.absolute.path)}';
+  if (isNamed) debugPrint('no elevation: no $named');
+  return '';
+}
+
+/// Credit for the elevation: Mapterhorn, and the source of its data in Japan.
+const String elevationAttribution =
+    '© Mapterhorn 基盤地図情報（数値標高モデル）（国土地理院）を加工して作成';
+
+/// The id of the elevation source in the style.
+const String elevationSource = 'elevation';
+
+/// Slope colours per theme: away from the sun, towards it, and how strong.
+const Map<MapTheme, (String, String, double)> _shades =
+    <MapTheme, (String, String, double)>{
+      MapTheme.day: ('#47586b', '#ffffff', 0.45),
+      MapTheme.night: ('#05070c', '#42506f', 0.5),
+      MapTheme.golden: ('#6a3b46', '#fff0c4', 0.5),
+    };
+
+/// Shades the slopes in [style], if [tiles] (default [elevationTiles]) is
+/// set. Below water, roads and buildings; the light comes from the theme's
+/// sun ([sunAzimuth]).
+void addHillshade(
+  Map<String, dynamic> style, {
+  MapTheme? theme,
+  String? tiles,
+}) {
+  final String url = tiles ?? elevationTiles;
+  if (url.isEmpty) return;
+  (style['sources']
+      as Map<String, dynamic>)[elevationSource] = <String, dynamic>{
+    'type': 'raster-dem',
+    if (url.contains('{z}')) ...<String, dynamic>{
+      'tiles': <String>[url],
+      'maxzoom': mapterhornMaxZoom,
+    } else
+      'url': url,
+    // A PMTiles file doesn't say these; with the wrong ones the heights
+    // are nonsense, without an error.
+    'encoding': 'terrarium',
+    'tileSize': 512,
+    'attribution': elevationAttribution,
+  };
+  final MapTheme t = theme ?? MapTheme.day;
+  final (String shadow, String highlight, double strength) = _shades[t]!;
+  final List<dynamic> layers = style['layers'] as List<dynamic>;
+  int at = layers.indexWhere(
+    (dynamic l) => const <String>{
+      'water',
+      'waterway',
+      'transportation',
+      'aeroway',
+      'building',
+    }.contains((l as Map<String, dynamic>)['source-layer']),
+  );
+  if (at < 0) at = layers.length;
+  layers.insert(at, <String, dynamic>{
+    'id': 'hillshade',
+    'type': 'hillshade',
+    'source': elevationSource,
+    'paint': <String, dynamic>{
+      'hillshade-shadow-color': shadow,
+      'hillshade-accent-color': shadow,
+      'hillshade-highlight-color': highlight,
+      'hillshade-exaggeration': strength,
+      'hillshade-illumination-direction': sunAzimuth(t),
+      'hillshade-illumination-anchor': 'map',
+    },
+  });
+}
