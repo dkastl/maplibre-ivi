@@ -5,6 +5,7 @@
 
 import 'dart:io';
 
+import 'elevation.dart';
 import 'offline.dart';
 
 /// The PLATEAU building tiles: a source URL MapLibre Native can read, such
@@ -43,6 +44,7 @@ String get mapAttribution => <String>[
   else
     '© OpenMapTiles © OpenStreetMap contributors',
   if (plateauTiles.isNotEmpty) plateauAttribution,
+  if (elevationTiles.isNotEmpty) elevationAttribution,
 ].join('  ');
 
 /// The PLATEAU site policy asks to name the source and to say the data was
