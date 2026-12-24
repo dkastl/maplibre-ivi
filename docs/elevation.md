@@ -56,7 +56,11 @@ tools/run-example.sh
 With the vehicle on KUKSA, `tools/drive-feeder.sh` drives the route:
 give it the same one with `ROUTE=example/assets/routes/hakone-loop.geojson`.
 
-SPEEDTEXT
+## Speed
+
+In Hakone, in the low view behind the car, a frame takes about 35 ms with
+the slopes and 20 ms without (1920×720, drawn by the CPU alone, no graphics
+chip).
 
 ## Licence
 
