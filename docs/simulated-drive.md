@@ -396,6 +396,15 @@ Three themes, made from one light OpenMapTiles style in
 `STYLE_URL`. Recolouring works by OpenMapTiles layer names, so the base
 must be an OpenMapTiles style.
 
+The driving map takes only its style, fonts and icons from OpenFreeMap. Its
+tiles come from the server of the OpenStreetMap Japan community, which has
+the same OpenMapTiles layers. `MAPLIBRE_IVI_TILES` names another TileJSON
+URL, or `0` for the style's own tiles, for example when that server is down.
+The credit on the map then no longer names OpenStreetMap Japan; if you name
+other tiles, check what credit they ask for. Styles with other tiles and the
+[offline map](offline.md) are not changed. It is a community server: please
+don't put heavy traffic on it.
+
 | Theme | Look |
 |---|---|
 | Day | the base style's own colours, a high sun from the south-west |

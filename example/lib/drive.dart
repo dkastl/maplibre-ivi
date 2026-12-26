@@ -26,6 +26,7 @@ import 'offline.dart';
 import 'plateau.dart';
 import 'route_view.dart';
 import 'themes.dart';
+import 'tiles.dart';
 import 'trees.dart';
 
 /// The routes the demo can drive, by the name MAPLIBRE_IVI_ROUTE takes.
@@ -607,6 +608,7 @@ Future<String> _makeDrivingStyle(
     ).timeout(const Duration(seconds: 10));
     final Map<String, dynamic> style = jsonDecode(text) as Map<String, dynamic>;
     _absoluteUrls(style, base);
+    useTiles(style);
     final List<dynamic> layers = style['layers'] as List<dynamic>;
 
     // The labels' font, for the route's stop names (route_view.dart).

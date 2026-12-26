@@ -8,6 +8,7 @@ import 'dart:io';
 import 'aerial.dart';
 import 'elevation.dart';
 import 'offline.dart';
+import 'tiles.dart';
 
 /// The PLATEAU building tiles: a source URL MapLibre Native can read, such
 /// as `pmtiles://file:///path/to/plateau-buildings.pmtiles`. Empty: none.
@@ -38,10 +39,12 @@ final (String, String) _plateau = () {
 
 /// Credit for the map data, for the corner of the map. With PLATEAU tiles
 /// set it names PLATEAU too, also on maps that don't draw them (the normal
-/// demo before driving), and the elevation likewise: simpler, and crediting too much does no harm.
+/// demo before driving), and the elevation and OpenStreetMap Japan (tiles.dart)
+/// likewise: simpler, and crediting too much does no harm.
 String mapAttribution({bool photo = false}) => <String>[
   if (offlineData == null)
-    '© OpenFreeMap © OpenStreetMap contributors'
+    '© OpenFreeMap © OpenMapTiles © OpenStreetMap contributors'
+        '${tilesCredit()}'
   else
     '© OpenMapTiles © OpenStreetMap contributors',
   if (plateauTiles.isNotEmpty) plateauAttribution,
