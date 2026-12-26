@@ -38,10 +38,12 @@ final (String, String) _plateau = () {
 
 /// Credit for the map data, for the corner of the map. With PLATEAU tiles
 /// set it names PLATEAU too, also on maps that don't draw them (the normal
-/// demo before driving), and the elevation likewise: simpler, and crediting too much does no harm.
+/// demo before driving), and the elevation and OpenStreetMap Japan (tiles.dart)
+/// likewise: simpler, and crediting too much does no harm.
 String mapAttribution({bool photo = false}) => <String>[
   if (offlineData == null)
-    '© OpenFreeMap © OpenStreetMap contributors'
+    '© OpenFreeMap © OpenMapTiles © OpenStreetMap contributors, '
+        'tiles: OpenStreetMap Japan'
   else
     '© OpenMapTiles © OpenStreetMap contributors',
   if (plateauTiles.isNotEmpty) plateauAttribution,
