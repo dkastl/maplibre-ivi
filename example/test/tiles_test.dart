@@ -1,6 +1,7 @@
 // Copyright (c) 2026, the maplibre-ivi contributors. BSD-2-Clause.
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:maplibre_ivi_example/plateau.dart';
 import 'package:maplibre_ivi_example/tiles.dart';
 
 Map<String, dynamic> _style(String url) => <String, dynamic>{
@@ -38,6 +39,13 @@ void main() {
     final Map<String, dynamic> style = _style(offline);
     useTiles(style, tiles: 'https://example.com/tiles.json');
     expect(style, _style(offline));
+  });
+
+  test('the credit names OpenStreetMap Japan only for its tiles', () {
+    expect(tilesCredit(tiles: ''), contains('OpenStreetMap Japan'));
+    expect(tilesCredit(tiles: '0'), isEmpty);
+    expect(tilesCredit(tiles: 'https://example.com/tiles.json'), isEmpty);
+    expect(mapAttribution(), contains(tilesCredit())); // and the map shows it
   });
 
   test('a style without sources is left alone', () {

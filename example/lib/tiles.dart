@@ -12,16 +12,23 @@ const String osmJapanTiles = 'https://tile.openstreetmap.jp/data/planet.json';
 /// The TileJSON the base style names, which [useTiles] replaces.
 const String openFreeMapTiles = 'https://tiles.openfreemap.org/planet';
 
-/// Points the vector tiles of [style] at [tiles], a TileJSON URL:
-/// MAPLIBRE_IVI_TILES if not given, else [osmJapanTiles]. `0` keeps the
-/// style's own.
+/// The tiles this run asks for: MAPLIBRE_IVI_TILES, a TileJSON URL or `0` for
+/// the style's own; empty: [osmJapanTiles].
+final String _named = Platform.environment['MAPLIBRE_IVI_TILES'] ?? '';
+
+/// The credit for the tiles, after that for the map data. Only for
+/// OpenStreetMap Japan's: who names other tiles has to check their credit.
+String tilesCredit({String? tiles}) =>
+    (tiles ?? _named).isEmpty ? ', tiles: OpenStreetMap Japan' : '';
+
+/// Points the vector tiles of [style] at [tiles]: as MAPLIBRE_IVI_TILES if
+/// not given.
 ///
 /// Only OpenFreeMap's source is changed. A style with other tiles, or the
 /// offline data folder's, was chosen on purpose. Fonts and icons stay where
 /// the style has them; a tile server doesn't have them.
 void useTiles(Map<String, dynamic> style, {String? tiles}) {
-  final String named =
-      tiles ?? Platform.environment['MAPLIBRE_IVI_TILES'] ?? '';
+  final String named = tiles ?? _named;
   if (named == '0') return;
   final Object? sources = style['sources'];
   if (sources is! Map<String, dynamic>) return;
