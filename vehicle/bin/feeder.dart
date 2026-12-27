@@ -64,7 +64,8 @@ Future<void> main(List<String> args) async {
         startAt = next();
       case '--depart-every':
         final int minutes = int.tryParse(next()) ?? 0;
-        if (minutes <= 0 || minutes > 24 * 60) _usage();
+        // The same times every day.
+        if (minutes <= 0 || 24 * 60 % minutes != 0) _usage();
         departEvery = Duration(minutes: minutes);
       case '--electric':
         electric = true;

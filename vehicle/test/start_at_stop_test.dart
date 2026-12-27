@@ -71,6 +71,41 @@ void main() {
     final (double from, double to) = r.startingAt('日比谷').tunnels.single;
     expect(from, closeTo(2000 - at, 0.5));
     expect(to, closeTo(2300 - at, 0.5));
+    // One across the new start, in two parts; one that ends there, whole.
+    DriveRoute with1(double from, double to) => DriveRoute(
+      file.points,
+      stops: <StopPoint>[StopPoint('日比谷', 35.6758106, 139.7601799)],
+      tunnels: <(double, double)>[(from, to)],
+    ).startingAt('日比谷');
+    final double length = file.line.length;
+    final List<(double, double)> two = with1(at - 50, at + 80).tunnels;
+    expect(two, hasLength(2));
+    expect(two.first.$1, closeTo(length - 50, 0.5));
+    expect(two.first.$2, closeTo(length, 0.5));
+    expect(two.last.$1, 0);
+    expect(two.last.$2, closeTo(80, 0.5));
+    expect(with1(at - 50, at).tunnels.single.$1, closeTo(length - 50, 0.5));
+  });
+
+  test('a street driven twice: each stop stays on its pass', () {
+    // Out along a street and back on it, stops on both sides.
+    final DriveRoute there = DriveRoute(
+      const <(double, double)>[(35, 139), (35.01, 139), (35, 139)],
+      stops: const <StopPoint>[
+        StopPoint('A', 35.004, 138.99995),
+        StopPoint('B', 35.007, 138.99995),
+      ],
+      loop: true,
+    );
+    final DriveRoute turned = there.startingAt('B');
+    for (final RouteStop s in there.stops) {
+      final RouteStop t = turned.stops.firstWhere(
+        (RouteStop r) => r.name == s.name,
+      );
+      final double from = there.stops.last.along;
+      expect(t.along, closeTo((s.along - from) % there.line.length, 0.01));
+      expect(t.offset, s.offset);
+    }
   });
 
   test('waits with open doors, leaves on the clock, stops everywhere', () {
@@ -160,6 +195,17 @@ void main() {
       bus.advance(5);
       DemoMode.onRoute.applyTo(bus);
       expect(standing(bus), lessThan(13));
+      // And back to a bus, or a bus only then: the departure holds.
+      for (final DemoMode first in <DemoMode>[
+        DemoMode.shuttle,
+        DemoMode.onRoute,
+      ]) {
+        final RouteDrive d = drive(first)..advance(1);
+        DemoMode.onRoute.applyTo(d);
+        d.advance(1);
+        DemoMode.shuttle.applyTo(d);
+        expect(standing(d), closeTo(29 * 60, 1), reason: first.label);
+      }
     });
   });
 }

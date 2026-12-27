@@ -85,7 +85,7 @@ class DriveRoute {
             to <= line.length + 20)
           (from, math.min(to, line.length)),
     ];
-    this.stops = <RouteStop>[for (final StopPoint p in stops) _place(p)]
+    _stops = <RouteStop>[for (final StopPoint p in stops) _place(p)]
       ..sort((RouteStop a, RouteStop b) => a.along.compareTo(b.along));
   }
 
@@ -111,7 +111,8 @@ class DriveRoute {
       });
 
   /// The stops, in route order.
-  late final List<RouteStop> stops;
+  List<RouteStop> get stops => _stops;
+  late List<RouteStop> _stops;
 
   RouteStop _place(StopPoint p) {
     final (double x, double y) = line.toXY(p.latitude, p.longitude);
@@ -211,18 +212,33 @@ class DriveRoute {
       ),
     );
     final double length = line.length;
-    return DriveRoute(
+    double turned(double along) => (along - start.along) % length;
+    final DriveRoute route = DriveRoute(
       line.slice(start.along, start.along + length),
-      stops: <StopPoint>[
-        for (final RouteStop s in stops)
-          StopPoint(s.name, s.latitude, s.longitude, nameEn: s.nameEn),
-      ],
       tunnels: <(double, double)>[
         for (final (double from, double to) in tunnels)
-          ((from - start.along) % length, (to - start.along) % length),
+          if (from < start.along && to > start.along) ...<(double, double)>[
+            (turned(from), length), // across the new start: in two parts
+            (0, turned(to)),
+          ] else
+            (turned(from), turned(from) + to - from),
       ],
       loop: true,
     );
+    // Where they were, not matched again: on a street the route drives
+    // twice, that could place them on the other pass.
+    route._stops = <RouteStop>[
+      for (final RouteStop s in stops)
+        RouteStop(
+          name: s.name,
+          nameEn: s.nameEn,
+          latitude: s.latitude,
+          longitude: s.longitude,
+          along: turned(s.along),
+          offset: s.offset,
+        ),
+    ]..sort((RouteStop a, RouteStop b) => a.along.compareTo(b.along));
+    return route;
   }
 
   /// Whether the line's end is within 20 m of its start.
@@ -326,8 +342,11 @@ class RouteDrive implements VehicleSignals {
   /// are.
   void setStopChances({required double request, required double waiting}) {
     if (request == _requestChance && waiting == _waitingChance) return;
+    final bool wasCar = _isCar;
     _requestChance = request;
     _waitingChance = waiting;
+    // A bus again before the lap began: it waits for its departure.
+    if (wasCar && !_isCar && _atLapStart) _standAtStart();
     final double s = _s;
     // Decided again: the stops it can still brake for within its limit,
     // with 15 m to spare. Nearer ones stay as they were, unless nobody is
@@ -350,7 +369,9 @@ class RouteDrive implements VehicleSignals {
     _sortStops();
   }
 
-  /// The bus stops at every stop, whether someone gets off or on or not.
+  /// The bus stops at every stop, whether someone gets off or on or not
+  /// (but at none less than 60 m after or 30 m before the start of the lap,
+  /// where it stands anyway).
   final bool everyStop;
 
   /// The start of each lap is a stop: the bus stands there with open doors
@@ -358,8 +379,9 @@ class RouteDrive implements VehicleSignals {
   final bool startsAtStop;
 
   /// The bus leaves the stop at the start on the clock, at each full
-  /// multiple of this since midnight (30 minutes: at :00 and :30), and
-  /// stands there at least [stopDwell]. Null: only that.
+  /// multiple of this since midnight in the system's time zone (30 minutes:
+  /// at :00 and :30), and stands there at least [stopDwell]. Null: only
+  /// that.
   final Duration? departEvery;
 
   /// Nobody gets off or on: a car (see [DemoMode]).
@@ -367,6 +389,7 @@ class RouteDrive implements VehicleSignals {
 
   /// Stands at the start of a lap: at a stop, or for a short pause.
   void _standAtStart() {
+    _atLapStart = true;
     if (!startsAtStop || _isCar) {
       _stopLeft = stopSeconds;
       _busStopAt = null;
@@ -456,6 +479,7 @@ class RouteDrive implements VehicleSignals {
   double _dwell = 0; // seconds standing at the current stop, all told
   double? _busStopAt; // the route stop the bus stands at or left last, m
   bool _atBus = false; // standing at a route stop
+  bool _atLapStart = false; // standing at the start of the lap
   bool _requested = false; // the stop button was pressed
 
   /// Where passengers press the stop button this lap: metres along. A
@@ -615,7 +639,7 @@ class RouteDrive implements VehicleSignals {
         _presses.removeAt(0);
         _requested = true;
       }
-      if (_v > 0) _atLight = _atBus = false;
+      if (_v > 0) _atLight = _atBus = _atLapStart = false;
       if (_s >= stopAt - 0.05) {
         _v = 0;
         if (_stops.isNotEmpty) {

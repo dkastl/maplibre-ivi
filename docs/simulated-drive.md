@@ -551,7 +551,8 @@ tools/drive-feeder.sh --mode shuttle --all-stops \
 The bus stands at that stop with open doors until then, at first and after
 each lap; without `--depart-every` only as long as at any other stop. It
 takes the next departure after it arrived, so it may wait nearly the whole
-interval.
+interval. The minutes must divide a day evenly (5, 20, 30, 60, ...), and
+count from midnight in the container's time zone (`TZ`).
 
 The feeder refuses to start (exit 75) while something else already writes
 the vehicle position into the databroker, also while it stands at a stop
