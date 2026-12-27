@@ -8,6 +8,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:clock/clock.dart';
+
 import 'route_line.dart';
 import 'state.dart';
 
@@ -83,7 +85,7 @@ class DriveRoute {
             to <= line.length + 20)
           (from, math.min(to, line.length)),
     ];
-    this.stops = <RouteStop>[for (final StopPoint p in stops) _place(p)]
+    _stops = <RouteStop>[for (final StopPoint p in stops) _place(p)]
       ..sort((RouteStop a, RouteStop b) => a.along.compareTo(b.along));
   }
 
@@ -109,7 +111,8 @@ class DriveRoute {
       });
 
   /// The stops, in route order.
-  late final List<RouteStop> stops;
+  List<RouteStop> get stops => _stops;
+  late List<RouteStop> _stops;
 
   RouteStop _place(StopPoint p) {
     final (double x, double y) = line.toXY(p.latitude, p.longitude);
@@ -197,6 +200,47 @@ class DriveRoute {
 
   final List<(double, double)> _points;
 
+  /// The same loop, beginning (and ending) where a vehicle stands at the
+  /// stop [name] (its name in either language).
+  DriveRoute startingAt(String name) {
+    if (!loop) throw ArgumentError('only a loop can start at any stop');
+    final RouteStop start = stops.firstWhere(
+      (RouteStop s) => s.name == name || s.nameEn == name,
+      orElse: () => throw ArgumentError(
+        'no stop "$name" on the route; its stops: '
+        '${stops.map((RouteStop s) => s.name).join(', ')}',
+      ),
+    );
+    final double length = line.length;
+    double turned(double along) => (along - start.along) % length;
+    final DriveRoute route = DriveRoute(
+      line.slice(start.along, start.along + length),
+      tunnels: <(double, double)>[
+        for (final (double from, double to) in tunnels)
+          if (from < start.along && to > start.along) ...<(double, double)>[
+            (turned(from), length), // across the new start: in two parts
+            (0, turned(to)),
+          ] else
+            (turned(from), turned(from) + to - from),
+      ],
+      loop: true,
+    );
+    // Where they were, not matched again: on a street the route drives
+    // twice, that could place them on the other pass.
+    route._stops = <RouteStop>[
+      for (final RouteStop s in stops)
+        RouteStop(
+          name: s.name,
+          nameEn: s.nameEn,
+          latitude: s.latitude,
+          longitude: s.longitude,
+          along: turned(s.along),
+          offset: s.offset,
+        ),
+    ]..sort((RouteStop a, RouteStop b) => a.along.compareTo(b.along));
+    return route;
+  }
+
   /// Whether the line's end is within 20 m of its start.
   static bool _endMeetsStart(List<(double, double)> p) {
     if (p.length < 2) return false;
@@ -228,7 +272,12 @@ class DriveRoute {
 /// there ([waitingChance]); with neither, the bus passes the stop. Standing
 /// there, the doors open, which clears the request, and close again; then
 /// the right indicator blinks until the bus has pulled out. With
-/// [hazardAtStops] the hazard lights blink while it stands.
+/// [hazardAtStops] the hazard lights blink while it stands. With
+/// [everyStop] it passes none.
+///
+/// With [startsAtStop] the start of each lap is a stop of the route too (see
+/// [DriveRoute.startingAt]), and the bus waits there for its planned
+/// departure ([departEvery]).
 class RouteDrive implements VehicleSignals {
   RouteDrive(
     this.route, {
@@ -246,6 +295,9 @@ class RouteDrive implements VehicleSignals {
     double waitingChance = 0.5,
     this.hazardAtStops = false,
     this.electric = false,
+    this.everyStop = false,
+    this.startsAtStop = false,
+    this.departEvery,
     int seed = 7,
   }) : _requestChance = requestChance,
        _waitingChance = waitingChance,
@@ -290,8 +342,11 @@ class RouteDrive implements VehicleSignals {
   /// are.
   void setStopChances({required double request, required double waiting}) {
     if (request == _requestChance && waiting == _waitingChance) return;
+    final bool wasCar = _isCar;
     _requestChance = request;
     _waitingChance = waiting;
+    // A bus again before the lap began: it waits for its departure.
+    if (startsAtStop && wasCar && !_isCar && _atLapStart) _standAtStart();
     final double s = _s;
     // Decided again: the stops it can still brake for within its limit,
     // with 15 m to spare. Nearer ones stay as they were, unless nobody is
@@ -301,6 +356,8 @@ class RouteDrive implements VehicleSignals {
     final double from = request == 0 && waiting == 0 ? s : reach;
     _stops.removeWhere(((double, double, bool) st) => !st.$3 && st.$1 > from);
     _presses.removeWhere((double p) => p > from);
+    // A car does not wait for a bus's departure.
+    if (_isCar && _atBusStop) _stopLeft = math.min(_stopLeft, stopDwell);
     // Nobody in a car presses the stop button.
     if (request == 0 && !_atBusStop) _requested = false;
     double previous = reach;
@@ -310,6 +367,49 @@ class RouteDrive implements VehicleSignals {
       previous = stop.along;
     }
     _sortStops();
+  }
+
+  /// The bus stops at every stop, whether someone gets off or on or not
+  /// (but at none less than 60 m after or 30 m before the start of the lap,
+  /// where it stands anyway).
+  final bool everyStop;
+
+  /// The start of each lap is a stop: the bus stands there with open doors
+  /// instead of pausing [stopSeconds].
+  final bool startsAtStop;
+
+  /// The bus leaves the stop at the start on the clock, at each full
+  /// multiple of this since midnight in the system's time zone (30 minutes:
+  /// at :00 and :30), and stands there at least [stopDwell]. Null: only
+  /// that.
+  final Duration? departEvery;
+
+  /// Nobody gets off or on: a car (see [DemoMode]).
+  bool get _isCar => _requestChance == 0 && _waitingChance == 0;
+
+  /// Stands at the start of a lap: at a stop, or for a short pause.
+  void _standAtStart() {
+    _atLapStart = true;
+    if (!startsAtStop || _isCar) {
+      _stopLeft = stopSeconds;
+      _busStopAt = null;
+      _dwell = 0;
+      return;
+    }
+    _stopLeft = _dwell = math.max(stopDwell, _untilDeparture() * timeScale);
+    _busStopAt = _s;
+    _atBus = true;
+  }
+
+  /// Seconds on the clock until the next planned departure.
+  double _untilDeparture() {
+    final int every = departEvery?.inMicroseconds ?? 0;
+    if (every <= 0) return 0;
+    final DateTime now = clock.now();
+    final int today = now
+        .difference(DateTime(now.year, now.month, now.day))
+        .inMicroseconds;
+    return (-today % every) / 1e6;
   }
 
   /// Hazard lights on while standing at a stop.
@@ -379,6 +479,7 @@ class RouteDrive implements VehicleSignals {
   double _dwell = 0; // seconds standing at the current stop, all told
   double? _busStopAt; // the route stop the bus stands at or left last, m
   bool _atBus = false; // standing at a route stop
+  bool _atLapStart = false; // standing at the start of the lap
   bool _requested = false; // the stop button was pressed
 
   /// Where passengers press the stop button this lap: metres along. A
@@ -415,7 +516,7 @@ class RouteDrive implements VehicleSignals {
 
   void _start() {
     if (_timer != null || _controller.isClosed) return;
-    _stopLeft = stopSeconds;
+    _standAtStart();
     _clock.start();
     _timer = Timer.periodic(tick, (_) => _step());
   }
@@ -510,7 +611,7 @@ class RouteDrive implements VehicleSignals {
   /// new state. The timer behind [states] calls it; tests call it directly.
   VehicleState advance(double dt) {
     if (_stopLeft == 0 && _s == 0 && _v == 0 && _timer == null) {
-      _stopLeft = stopSeconds; // first call without the timer: start stopped
+      _standAtStart(); // first call without the timer: start stopped
     }
     final double before = _v;
     if (_stopLeft > 0) {
@@ -538,7 +639,7 @@ class RouteDrive implements VehicleSignals {
         _presses.removeAt(0);
         _requested = true;
       }
-      if (_v > 0) _atLight = _atBus = false;
+      if (_v > 0) _atLight = _atBus = _atLapStart = false;
       if (_s >= stopAt - 0.05) {
         _v = 0;
         if (_stops.isNotEmpty) {
@@ -553,9 +654,7 @@ class RouteDrive implements VehicleSignals {
           }
         } else {
           _s -= _length;
-          _stopLeft = stopSeconds;
-          _busStopAt = null;
-          _dwell = 0;
+          _standAtStart();
           _newLap();
         }
       }
@@ -667,7 +766,7 @@ class RouteDrive implements VehicleSignals {
       );
       _presses.sort();
     }
-    return request || waiting;
+    return request || waiting || (everyStop && !_isCar);
   }
 
   void _sortStops() => _stops.sort(

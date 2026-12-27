@@ -3,14 +3,18 @@
 //
 //   dart run maplibre_ivi_vehicle:feeder --route route.geojson \
 //       [--mode drive|route|shuttle] [--electric|--combustion]
-//       [--hazard-at-stops] [--address 127.0.0.1:55555] [--rate 10]
-//       [--time-scale 1] [--force]
+//       [--hazard-at-stops] [--all-stops]
+//       [--start-at stop [--depart-every minutes]]
+//       [--address 127.0.0.1:55555] [--rate 10] [--time-scale 1] [--force]
 //
 // The mode is the vehicle of the demo mode of the same name (see
 // DemoMode): a car that passes the stops (drive, route) or an electric bus
 // that stops where someone gets off or on (shuttle, the default).
 // --electric or --combustion changes the vehicle; --hazard-at-stops turns
-// on the bus's hazard lights while it stands at a stop. When the app on the
+// on the bus's hazard lights while it stands at a stop, and with --all-stops
+// it passes none. --start-at begins each lap at that stop (its name), and
+// --depart-every makes the bus wait there and leave on the clock: 30 at :00
+// and :30, as the trips of a timetable do. When the app on the
 // centre display sets the demo mode in the databroker (tools/set-mode.sh),
 // the feeder follows it while driving; --mode is the vehicle until then.
 //
@@ -34,6 +38,9 @@ Future<void> main(List<String> args) async {
   double timeScale = 1;
   bool force = false;
   bool hazard = false;
+  bool allStops = false;
+  String? startAt;
+  Duration? departEvery;
   bool? electric;
   DemoMode mode = DemoMode.shuttle;
   for (int i = 0; i < args.length; i++) {
@@ -51,6 +58,15 @@ Future<void> main(List<String> args) async {
         force = true;
       case '--hazard-at-stops':
         hazard = true;
+      case '--all-stops':
+        allStops = true;
+      case '--start-at':
+        startAt = next();
+      case '--depart-every':
+        final int minutes = int.tryParse(next()) ?? 0;
+        // The same times every day.
+        if (minutes <= 0 || 24 * 60 % minutes != 0) _usage();
+        departEvery = Duration(minutes: minutes);
       case '--electric':
         electric = true;
       case '--combustion':
@@ -63,16 +79,21 @@ Future<void> main(List<String> args) async {
   }
   if (routePath == null) _usage();
   if (rate <= 0 || rate > 100) _usage();
+  if (departEvery != null && startAt == null) _usage();
 
   final RouteDrive drive;
   try {
-    final DriveRoute route = DriveRoute.fromGeoJson(
+    DriveRoute route = DriveRoute.fromGeoJson(
       File(routePath).readAsStringSync(),
     );
+    if (startAt != null) route = route.startingAt(startAt);
     drive = mode.drive(
       route,
       electric: electric,
       hazardAtStops: hazard,
+      everyStop: allStops,
+      startsAtStop: startAt != null,
+      departEvery: departEvery,
       tick: Duration(microseconds: (1e6 / rate).round()),
       timeScale: timeScale,
     );
@@ -155,7 +176,8 @@ Future<void> main(List<String> args) async {
 Never _usage() {
   stderr.writeln(
     'usage: feeder --route <file.geojson> [--mode drive|route|shuttle] '
-    '[--electric|--combustion] [--hazard-at-stops] [--address host:port] '
+    '[--electric|--combustion] [--hazard-at-stops] [--all-stops] '
+    '[--start-at stop [--depart-every minutes]] [--address host:port] '
     '[--rate hz] [--time-scale x] [--force]',
   );
   exit(64);
