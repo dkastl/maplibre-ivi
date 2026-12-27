@@ -47,8 +47,9 @@ enum DemoMode {
   }
 
   /// The simulated drive of this mode along [route]. [electric] overrides
-  /// the mode's vehicle; [hazardAtStops], [everyStop], [startsAtStop] and
-  /// [departEvery] only matter for a bus (see [RouteDrive]).
+  /// the mode's vehicle; [hazardAtStops], [everyStop], [startsAtStop],
+  /// [departEvery], [stopDwell] and [stopTimes] only matter for a bus (see
+  /// [RouteDrive]).
   RouteDrive drive(
     DriveRoute route, {
     bool? electric,
@@ -56,6 +57,10 @@ enum DemoMode {
     bool everyStop = false,
     bool startsAtStop = false,
     Duration? departEvery,
+    double cruiseSpeed = 45,
+    double openRoadSpeed = 60,
+    double stopDwell = 12,
+    List<Duration> stopTimes = const <Duration>[],
     Duration tick = const Duration(milliseconds: 50),
     double timeScale = 1,
   }) {
@@ -68,6 +73,10 @@ enum DemoMode {
       everyStop: everyStop,
       startsAtStop: startsAtStop,
       departEvery: departEvery,
+      cruiseSpeed: cruiseSpeed,
+      openRoadSpeed: openRoadSpeed,
+      stopDwell: stopDwell,
+      stopTimes: stopTimes,
       tick: tick,
       timeScale: timeScale,
     );

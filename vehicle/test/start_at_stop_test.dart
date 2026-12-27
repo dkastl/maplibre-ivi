@@ -154,6 +154,109 @@ void main() {
     });
   });
 
+  test('a city bus keeps to its timetable: 18 minutes, every 20', () {
+    const List<int> plan = <int>[2, 4, 6, 9, 14];
+    for (int seed = 1; seed <= 20; seed++) {
+      DateTime now = DateTime(2026, 12, 27, 11, 59);
+      withClock(Clock(() => now), () {
+        final RouteDrive drive = RouteDrive(
+          route,
+          electric: true,
+          everyStop: true,
+          startsAtStop: true,
+          departEvery: const Duration(minutes: 20),
+          cruiseSpeed: 28,
+          openRoadSpeed: 35,
+          stopDwell: 25,
+          stopTimes: <Duration>[for (final int m in plan) Duration(minutes: m)],
+          seed: seed,
+        );
+        VehicleState step() {
+          now = now.add(const Duration(milliseconds: 100));
+          return drive.advance(0.1);
+        }
+
+        final DateTime noon = DateTime(2026, 12, 27, 12);
+        // Two laps: the second is as punctual as the first.
+        for (int lap = 0; lap < 2; lap++) {
+          final DateTime start = noon.add(Duration(minutes: 20 * lap));
+          double late() => now.difference(start).inMilliseconds / 60000;
+          final List<double> left = <double>[];
+          bool open = false;
+          double? back;
+          double top = 0;
+          VehicleState s = step();
+          while (back == null) {
+            s = step();
+            top = math.max(top, s.speed);
+            if (s.doorsOpen && !open && left.isNotEmpty) {
+              if (left.length == plan.length + 1) back = late();
+            }
+            // Pulls out: the first step after the doors closed.
+            if (open && !s.doorsOpen) {
+              left.add(late() + RouteDrive.doorsClosedBefore / 60);
+            }
+            open = s.doorsOpen;
+          }
+          expect(left.first, closeTo(0, 0.01), reason: 'seed $seed');
+          for (int i = 0; i < plan.length; i++) {
+            expect(
+              left[i + 1],
+              inInclusiveRange(plan[i] - 0.01, plan[i] + 1),
+              reason: 'seed $seed lap $lap stop $i',
+            );
+          }
+          expect(back, inInclusiveRange(16, 18.3), reason: 'seed $seed');
+          expect(top, lessThan(45));
+        }
+      });
+    }
+  });
+
+  test('car and back to bus while it waits for its time: the time holds', () {
+    for (final double scale in <double>[1, 2]) {
+      final RouteDrive drive = DemoMode.shuttle.drive(
+        route,
+        everyStop: true,
+        startsAtStop: true,
+        timeScale: scale,
+        stopTimes: <Duration>[
+          for (int m = 5; m <= 25; m += 5) Duration(minutes: m),
+        ],
+      );
+      while (drive.advance(0.1).speed == 0) {}
+      double t = 0.1;
+      VehicleState step() {
+        t += 0.1;
+        return drive.advance(0.1);
+      }
+
+      while (!step().doorsOpen) {}
+      DemoMode.onRoute.applyTo(drive);
+      step();
+      DemoMode.shuttle.applyTo(drive);
+      while (step().speed == 0) {}
+      expect(t, closeTo(5 * 60 * scale, 0.5), reason: 'time scale $scale');
+    }
+  });
+
+  test('planned times must fit the stops', () {
+    expect(
+      () => DemoMode.shuttle.drive(
+        route,
+        startsAtStop: true,
+        stopTimes: const <Duration>[Duration(minutes: 2)],
+      ),
+      throwsA(
+        isA<ArgumentError>().having(
+          (ArgumentError e) => '${e.message}',
+          'message',
+          contains('日比谷'),
+        ),
+      ),
+    );
+  });
+
   test('just before the departure: at least the usual time at a stop', () {
     withClock(Clock.fixed(DateTime(2026, 12, 27, 11, 29, 57)), () {
       final RouteDrive drive = DemoMode.shuttle.drive(

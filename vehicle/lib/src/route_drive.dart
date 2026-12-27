@@ -277,7 +277,8 @@ class DriveRoute {
 ///
 /// With [startsAtStop] the start of each lap is a stop of the route too (see
 /// [DriveRoute.startingAt]), and the bus waits there for its planned
-/// departure ([departEvery]).
+/// departure ([departEvery]). With [stopTimes] a bus that is early waits at
+/// the other stops too.
 class RouteDrive implements VehicleSignals {
   RouteDrive(
     this.route, {
@@ -298,6 +299,7 @@ class RouteDrive implements VehicleSignals {
     this.everyStop = false,
     this.startsAtStop = false,
     this.departEvery,
+    this.stopTimes = const <Duration>[],
     int seed = 7,
   }) : _requestChance = requestChance,
        _waitingChance = waitingChance,
@@ -308,6 +310,13 @@ class RouteDrive implements VehicleSignals {
       throw ArgumentError(
         'the simulated drive needs a loop: the route\'s end is more than '
         '20 m from its start',
+      );
+    }
+    if (stopTimes.isNotEmpty && stopTimes.length != plannedStops.length) {
+      throw ArgumentError(
+        '${stopTimes.length} planned times for ${plannedStops.length} stops '
+        'after the start: '
+        '${plannedStops.map((RouteStop s) => s.name).join(', ')}',
       );
     }
     _prepare();
@@ -347,6 +356,15 @@ class RouteDrive implements VehicleSignals {
     _waitingChance = waiting;
     // A bus again before the lap began: it waits for its departure.
     if (startsAtStop && wasCar && !_isCar && _atLapStart) _standAtStart();
+    // The same at a stop with a planned time.
+    final double? at = _plannedAt;
+    if (wasCar && !_isCar && at != null && _atBusStop && !_atLapStart) {
+      final double more = _untilPlanned(at) - _stopLeft;
+      if (more > 0) {
+        _stopLeft += more;
+        _dwell += more;
+      }
+    }
     final double s = _s;
     // Decided again: the stops it can still brake for within its limit,
     // with 15 m to spare. Nearer ones stay as they were, unless nobody is
@@ -383,6 +401,29 @@ class RouteDrive implements VehicleSignals {
   /// at :00 and :30), and stands there at least [stopDwell]. Null: only
   /// that.
   final Duration? departEvery;
+
+  /// When the bus leaves each of the [plannedStops], counted from when it
+  /// left the start of the lap. An early bus waits at the stop until then; a
+  /// late one stands there for [stopDwell], as without a plan. Empty: no
+  /// plan.
+  final List<Duration> stopTimes;
+
+  /// The stops that [stopTimes] are for: those the bus serves between the
+  /// start and the end of the lap, in route order.
+  late final List<RouteStop> plannedStops = <RouteStop>[
+    for (final RouteStop s in route.stops)
+      if (_servesStop(s)) s,
+  ];
+
+  /// Seconds of driving time until the planned time of the stop [along] the
+  /// route; 0 without one, negative when it has passed.
+  double _untilPlanned(double along) {
+    final int i = stopTimes.isEmpty
+        ? -1
+        : plannedStops.indexWhere((RouteStop s) => s.along == along);
+    if (i < 0) return 0;
+    return stopTimes[i].inMicroseconds / 1e6 * timeScale - _lapTime;
+  }
 
   /// Nobody gets off or on: a car (see [DemoMode]).
   bool get _isCar => _requestChance == 0 && _waitingChance == 0;
@@ -470,6 +511,8 @@ class RouteDrive implements VehicleSignals {
   double _v = 0; // m/s
   double _stopLeft = 0;
   double _trip = 0; // km driven since the start
+  double? _plannedAt; // the stop it reached last, metres along the route
+  double _lapTime = 0; // seconds of driving time since it left the start
   double _a = 0; // m/s², the last change of speed
   int _gear = 0;
   double _rpm = 750;
@@ -614,6 +657,7 @@ class RouteDrive implements VehicleSignals {
       _standAtStart(); // first call without the timer: start stopped
     }
     final double before = _v;
+    _lapTime = _atLapStart && _stopLeft > 0 ? 0 : _lapTime + dt;
     if (_stopLeft > 0) {
       _stopLeft -= dt;
       _v = 0;
@@ -644,7 +688,11 @@ class RouteDrive implements VehicleSignals {
         _v = 0;
         if (_stops.isNotEmpty) {
           // Wait for green, or for people to get on and off.
-          final (double _, double wait, bool light) = _stops.removeAt(0);
+          final (double at, double time, bool light) = _stops.removeAt(0);
+          final double wait = light
+              ? time
+              : math.max(stopDwell, _untilPlanned(at));
+          if (!light) _plannedAt = at;
           _stopLeft = wait;
           _atLight = light;
           if (!light) {
