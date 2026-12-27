@@ -346,7 +346,7 @@ class RouteDrive implements VehicleSignals {
     _requestChance = request;
     _waitingChance = waiting;
     // A bus again before the lap began: it waits for its departure.
-    if (wasCar && !_isCar && _atLapStart) _standAtStart();
+    if (startsAtStop && wasCar && !_isCar && _atLapStart) _standAtStart();
     final double s = _s;
     // Decided again: the stops it can still brake for within its limit,
     // with 15 m to spare. Nearer ones stay as they were, unless nobody is
