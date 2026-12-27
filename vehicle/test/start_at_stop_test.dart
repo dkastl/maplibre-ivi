@@ -13,8 +13,9 @@ const String _station = '東京駅丸の内北口';
 
 void main() {
   final DriveRoute file = DriveRoute.fromGeoJson(
-    File('../example/assets/routes/imperial-palace-loop.geojson')
-        .readAsStringSync(),
+    File(
+      '../example/assets/routes/imperial-palace-loop.geojson',
+    ).readAsStringSync(),
   );
   final DriveRoute route = file.startingAt(_station);
 
@@ -209,6 +210,33 @@ void main() {
           expect(top, lessThan(45));
         }
       });
+    }
+  });
+
+  test('car and back to bus while it waits for its time: the time holds', () {
+    for (final double scale in <double>[1, 2]) {
+      final RouteDrive drive = DemoMode.shuttle.drive(
+        route,
+        everyStop: true,
+        startsAtStop: true,
+        timeScale: scale,
+        stopTimes: <Duration>[
+          for (int m = 5; m <= 25; m += 5) Duration(minutes: m),
+        ],
+      );
+      while (drive.advance(0.1).speed == 0) {}
+      double t = 0.1;
+      VehicleState step() {
+        t += 0.1;
+        return drive.advance(0.1);
+      }
+
+      while (!step().doorsOpen) {}
+      DemoMode.onRoute.applyTo(drive);
+      step();
+      DemoMode.shuttle.applyTo(drive);
+      while (step().speed == 0) {}
+      expect(t, closeTo(5 * 60 * scale, 0.5), reason: 'time scale $scale');
     }
   });
 

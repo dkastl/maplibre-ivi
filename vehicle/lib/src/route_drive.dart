@@ -356,6 +356,15 @@ class RouteDrive implements VehicleSignals {
     _waitingChance = waiting;
     // A bus again before the lap began: it waits for its departure.
     if (startsAtStop && wasCar && !_isCar && _atLapStart) _standAtStart();
+    // The same at a stop with a planned time.
+    final double? at = _plannedAt;
+    if (wasCar && !_isCar && at != null && _atBusStop && !_atLapStart) {
+      final double more = _untilPlanned(at) - _stopLeft;
+      if (more > 0) {
+        _stopLeft += more;
+        _dwell += more;
+      }
+    }
     final double s = _s;
     // Decided again: the stops it can still brake for within its limit,
     // with 15 m to spare. Nearer ones stay as they were, unless nobody is
@@ -406,15 +415,14 @@ class RouteDrive implements VehicleSignals {
       if (_servesStop(s)) s,
   ];
 
-  /// Seconds to stand at the stop [along] the route, reached now.
-  double _dwellAt(double along) {
-    if (stopTimes.isEmpty) return stopDwell;
-    final int i = plannedStops.indexWhere((RouteStop s) => s.along == along);
-    if (i < 0) return stopDwell;
-    return math.max(
-      stopDwell,
-      stopTimes[i].inMicroseconds / 1e6 * timeScale - _lapTime,
-    );
+  /// Seconds of driving time until the planned time of the stop [along] the
+  /// route; 0 without one, negative when it has passed.
+  double _untilPlanned(double along) {
+    final int i = stopTimes.isEmpty
+        ? -1
+        : plannedStops.indexWhere((RouteStop s) => s.along == along);
+    if (i < 0) return 0;
+    return stopTimes[i].inMicroseconds / 1e6 * timeScale - _lapTime;
   }
 
   /// Nobody gets off or on: a car (see [DemoMode]).
@@ -503,6 +511,7 @@ class RouteDrive implements VehicleSignals {
   double _v = 0; // m/s
   double _stopLeft = 0;
   double _trip = 0; // km driven since the start
+  double? _plannedAt; // the stop it reached last, metres along the route
   double _lapTime = 0; // seconds of driving time since it left the start
   double _a = 0; // m/s², the last change of speed
   int _gear = 0;
@@ -680,7 +689,10 @@ class RouteDrive implements VehicleSignals {
         if (_stops.isNotEmpty) {
           // Wait for green, or for people to get on and off.
           final (double at, double time, bool light) = _stops.removeAt(0);
-          final double wait = light ? time : _dwellAt(at);
+          final double wait = light
+              ? time
+              : math.max(stopDwell, _untilPlanned(at));
+          if (!light) _plannedAt = at;
           _stopLeft = wait;
           _atLight = light;
           if (!light) {

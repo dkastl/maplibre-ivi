@@ -105,6 +105,12 @@ Future<void> main(List<String> args) async {
   if (rate <= 0 || rate > 100) _usage();
   if (departEvery != null && startAt == null) _usage();
   if (stopTimes.isNotEmpty && startAt == null) _usage();
+  // Or it would miss every other departure.
+  if (departEvery != null &&
+      stopTimes.isNotEmpty &&
+      stopTimes.last >= departEvery) {
+    _usage();
+  }
 
   final RouteDrive drive;
   try {

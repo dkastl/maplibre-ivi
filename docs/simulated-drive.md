@@ -566,7 +566,10 @@ tools/drive-feeder.sh --mode shuttle --all-stops \
 
 `--stop-times` are the minutes after the departure at which the bus leaves
 the stops in between, one for each: a bus that is early waits there with
-open doors, a late one stands for `--stop-seconds` only.
+open doors, a late one stands for `--stop-seconds` only. Planned times are
+times on the clock: with them, `--time-scale` makes the bus wait longer, not
+the lap shorter. A car that becomes a bus on the way (`tools/set-mode.sh`)
+keeps to the plan from the next lap on.
 
 The feeder refuses to start (exit 75) while something else already writes
 the vehicle position into the databroker, also while it stands at a stop
