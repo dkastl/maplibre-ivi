@@ -554,6 +554,20 @@ takes the next departure after it arrived, so it may wait nearly the whole
 interval. The minutes must divide a day evenly (5, 20, 30, 60, ...), and
 count from midnight in the container's time zone (`TZ`).
 
+The simulated bus is quick: 45 km/h on average in town and 60 on long
+straight roads, and a lap with every stop takes 11 to 12 minutes. To drive
+like a city bus and keep to a timetable of 18 minutes, with a trip every 20:
+
+```bash
+tools/drive-feeder.sh --mode shuttle --all-stops \
+  --start-at 東京駅丸の内北口 --depart-every 20 --stop-times 2,4,6,9,14 \
+  --cruise 28 --open-road 35 --stop-seconds 25
+```
+
+`--stop-times` are the minutes after the departure at which the bus leaves
+the stops in between, one for each: a bus that is early waits there with
+open doors, a late one stands for `--stop-seconds` only.
+
 The feeder refuses to start (exit 75) while something else already writes
 the vehicle position into the databroker, also while it stands at a stop
 (another feeder, a simulator or a car): two sources would make the map jump

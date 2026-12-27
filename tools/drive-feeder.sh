@@ -4,7 +4,9 @@
 #
 #   tools/drive-feeder.sh [--mode drive|route|shuttle] [--electric|--combustion]
 #                         [--hazard-at-stops] [--all-stops]
-#                         [--start-at stop [--depart-every minutes]]
+#                         [--start-at stop [--depart-every minutes]
+#                          [--stop-times m,m,...]]
+#                         [--cruise km/h] [--open-road km/h] [--stop-seconds s]
 #                         [--address host:port] [--rate hz] [--time-scale x]
 #                         [--force]
 #
