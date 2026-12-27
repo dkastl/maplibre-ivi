@@ -162,7 +162,8 @@ the button somewhere after the last stop (70 % of the time), and people
 wait at the stop (50 %). With neither, the bus passes the stop, as a real
 bus does. Standing there, the doors open after 1.5 s and close 3 s before
 it leaves. `--hazard-at-stops` (feeder) or `MAPLIBRE_IVI_HAZARD_AT_STOPS=1`
-(built-in simulation) turns the hazard lights on while it stands.
+(built-in simulation) turns the hazard lights on while it stands. With the
+feeder's `--all-stops` the bus passes no stop.
 
 The doors and hazard lights are standard VSS signals. VSS has no stop
 request, so it is a second signal of the overlay (see below). The cluster
@@ -538,6 +539,19 @@ or switch the demo mode:
 tools/set-mode.sh route      # a car on its route
 tools/set-mode.sh shuttle    # the electric bus with its stops
 ```
+
+When the app on the centre display runs trips of a timetable, let the bus
+begin each lap at the trip's first stop and leave on the clock:
+
+```bash
+tools/drive-feeder.sh --mode shuttle --all-stops \
+  --start-at 東京駅丸の内北口 --depart-every 30   # leaves at :00 and :30
+```
+
+The bus stands at that stop with open doors until then, at first and after
+each lap; without `--depart-every` only as long as at any other stop. It
+takes the next departure after it arrived, so it may wait nearly the whole
+interval.
 
 The feeder refuses to start (exit 75) while something else already writes
 the vehicle position into the databroker, also while it stands at a stop
